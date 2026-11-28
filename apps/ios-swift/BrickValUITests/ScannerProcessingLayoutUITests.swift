@@ -124,11 +124,23 @@ final class ScannerProcessingLayoutUITests: XCTestCase {
         let upgrade = app.buttons["Sign in to upgrade"]
         XCTAssertTrue(upgrade.waitForExistence(timeout: 15))
         XCTAssertFalse(app.tabBars.firstMatch.exists)
+        XCTAssertFalse(getStarted.exists)
+        XCTAssertFalse(app.buttons["Get Started"].exists)
+
+        let replay = app.buttons["hardAccess.showOnboarding"]
+        XCTAssertTrue(replay.exists)
+        XCTAssertEqual(replay.label, "Replay app tour")
 
         app.terminate()
         app.launch()
         XCTAssertTrue(upgrade.waitForExistence(timeout: 15))
         XCTAssertFalse(getStarted.exists)
+        XCTAssertFalse(app.buttons["Get Started"].exists)
+
+        for _ in 0..<3 where !replay.isHittable { app.swipeUp() }
+        XCTAssertTrue(replay.isHittable)
+        replay.tap()
+        XCTAssertTrue(getStarted.waitForExistence(timeout: 5))
     }
 
     func testOnboardingGetStartedRespondsWithoutStartupDelay() {

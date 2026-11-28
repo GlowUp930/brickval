@@ -1,5 +1,18 @@
 # BrickVal — LEGO Scan & Value App (Native MVP)
 
+## Onboarding replay from the Pro screen — 2026-11-28
+
+Build 196 used “Get Started” for both starting onboarding and replaying it
+from the black Pro screen. The Pro screen action explicitly reopened the tour
+even after onboarding completion was saved. The recovery action is now
+labelled “Replay app tour” across all 13 app languages. The primary
+“Sign in to upgrade” action opens account sign-in for signed-out users.
+On the iPhone 16e simulator, the regression failed on the old label and
+passed after the change. The replay still opens on request, sign-in remains
+responsive, and the localization audit passes.
+The reported PostHog observation is consistent with this route. The session's
+build, replay flags, and Google sign-in outcome still need direct verification.
+
 ## TestFlight build 196 — 2026-11-23
 
 Apple processed [1.15 (196)](https://appstoreconnect.apple.com/apps/6771715475/testflight/ios/f08f0d11-1f95-4c15-86c4-d21e16161060).

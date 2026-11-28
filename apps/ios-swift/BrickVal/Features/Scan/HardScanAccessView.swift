@@ -306,7 +306,7 @@ struct HardScanAccessView: View {
             .frame(minHeight: 44)
 
             if let onShowOnboarding {
-                Button("Get Started", action: onShowOnboarding)
+                Button("Replay app tour", action: onShowOnboarding)
                     .font(.subheadline)
                     .foregroundStyle(.white.opacity(0.72))
                     .frame(minHeight: 44)
