@@ -66,6 +66,8 @@ struct SDKEnvironmentRootView: View {
             AppShellView()
         } else if ProcessInfo.processInfo.arguments.contains("-showDenseBulkCompletedDemo") {
             AppShellView()
+        } else if ProcessInfo.processInfo.arguments.contains("-showPaywallDemo") {
+            PaywallDemoView()
         } else if ProcessInfo.processInfo.arguments.contains("-showExistingFreeAccessDemo") {
             HardScanAccessView()
         } else if ProcessInfo.processInfo.arguments.contains("-showHardAccessDemo") {
@@ -73,6 +75,7 @@ struct SDKEnvironmentRootView: View {
         } else if ProcessInfo.processInfo.arguments.contains("-showCollectionHistoryDemo") {
             CollectionHistoryDemoView()
         } else if ProcessInfo.processInfo.arguments.contains("-showScannerDemo") ||
+                    ProcessInfo.processInfo.arguments.contains("-showSettingsRootDemo") ||
                     ProcessInfo.processInfo.arguments.contains("-showProGatingDemo") ||
                     ProcessInfo.processInfo.arguments.contains("-showCollectionGatingDemo") ||
                     ProcessInfo.processInfo.arguments.contains("-showProWelcomeDemo") {
@@ -100,16 +103,20 @@ struct SDKEnvironmentRootView: View {
             if let clerk = coordinator.clerk {
                 AppRootView()
                     .environment(clerk)
-                    .task {
+                    .task(id: ObjectIdentifier(collection)) {
+                        guard collection.ownerKey != nil else { return }
                         for await event in clerk.auth.events {
                             if case .accountDeleted = event {
+                                guard !Task.isCancelled else { return }
                                 do { try await collection.clearForAccountDeletion() }
                                 catch { /* CollectionStore retains the cleanup request and user-facing error. */ }
                             }
                         }
                     }
                     .task(id: clerk.user?.id) {
-                        await coordinator.synchronizeIdentity(userID: clerk.user?.id)
+                        let userID = clerk.user?.id
+                        await coordinator.synchronizeIdentity(userID: userID)
+                        guard !Task.isCancelled, clerk.user?.id == userID else { return }
                         await monetization.refresh(
                             using: coordinator.apiClient,
                             signedIn: clerk.user != nil

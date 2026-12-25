@@ -68,11 +68,7 @@ struct ItemDetailView: View {
     }
 
     private var matchingItems: [CollectionItem] {
-        store.items.filter {
-            $0.setNumber == item.setNumber &&
-                $0.itemType == item.itemType &&
-                $0.colorID == item.colorID
-        }
+        store.items.filter { $0.marketRegionPreferenceKey == item.marketRegionPreferenceKey }
     }
 
     private var marketChange: Double? {
@@ -132,7 +128,7 @@ struct ItemDetailView: View {
             } catch { errorMessage = error.localizedDescription }
             await store.refreshMarketHistory(using: coordinator.apiClient, only: CollectionHistoryRequestItem(item))
         }
-        .navigationTitle("")
+        .navigationTitle(Text(verbatim: ""))
         .task(id: scenePhase) {
             if scenePhase == .active { await store.refreshHistoryAtDayBoundary() }
         }
@@ -275,7 +271,7 @@ struct ItemDetailView: View {
     private var priceSummaryRow: some View {
         HStack(alignment: .center) {
             VStack(alignment: .trailing, spacing: BrickValStyle.Primitive.space4) {
-                Text(sourceDetail)
+                Text(MarketPriceSourceCopy.detail(for: selectedItem?.dataSource ?? selectedHistorySource))
                     .font(.caption2)
                     .foregroundStyle(BrickValStyle.ScanResult.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -293,6 +289,28 @@ struct ItemDetailView: View {
                     }
                 }
                 .foregroundStyle(marketChange ?? 0 >= 0 ? accent : BrickValStyle.Semantic.valueNegative)
+                if let lastSold = store.preparedHistory.lastSold[conditionItem(for: selectedCondition).id] {
+                    Text("Last sold \(lastSold.formatted(.dateTime.day().month(.abbreviated).year().locale(BrickValLocalization.effectiveLanguage.locale)))")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(BrickValStyle.ScanResult.textPrimary)
+                        .multilineTextAlignment(.trailing)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("collectionItem.lastSold")
+                }
+                if let selectedItem, selectedValue != nil, matchingItems.contains(where: { $0.condition == selectedItem.condition }),
+                   let date = CollectionMarketSale(date: selectedItem.valuationUpdatedAt ?? selectedItem.addedAt, priceUSD: 1, quantity: 1).timestamp {
+                    HStack(spacing: 4) {
+                        if selectedItem.valuationUpdatedAt != nil {
+                            Text("updated")
+                        } else {
+                            Text("Saved")
+                        }
+                        Text(date, style: .date)
+                    }
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .accessibilityElement(children: .combine)
+                }
                 if let marketChange {
                     Text("Market trend for items with history").font(.caption2)
                     Text(marketChange, format: .percent.precision(.fractionLength(2)).locale(BrickValLocalization.effectiveLanguage.locale))
@@ -526,7 +544,7 @@ struct ItemDetailView: View {
                     .monospacedDigit()
                     .contentTransition(.numericText())
             } else {
-                Text("—")
+                Text(verbatim: "—")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(BrickValStyle.ScanResult.textSecondary)
             }
@@ -894,6 +912,7 @@ enum DetailConditionOption: String, CaseIterable, Identifiable {
             addedAt: item.addedAt
         )
         result.pricingSnapshot = item.pricingSnapshot
+        if item.condition == condition { result.valuationUpdatedAt = item.valuationUpdatedAt }
         result.marketSales = item.condition == condition ? item.marketSales : item.alternateMarketSales
         result.alternateMarketSales = item.condition == condition ? item.alternateMarketSales : item.marketSales
         result.marketHistoryFetchedAt = item.marketHistoryFetchedAt

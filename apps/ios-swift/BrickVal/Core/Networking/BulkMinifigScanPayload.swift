@@ -54,11 +54,7 @@ struct BulkMinifigScanPayload: Decodable, Sendable {
         }
 
         private var bestCandidate: Candidate? {
-            let priced = candidates.filter {
-                let pricing = $0.result.pricing
-                return pricing.preferredUsedValue != nil || pricing.preferredNewValue != nil
-            }
-            return (priced.isEmpty ? candidates : priced).max(by: { $0.score < $1.score })
+            candidates.max { $0.score < $1.score }
         }
 
         struct Candidate: Decodable, Sendable {
@@ -126,6 +122,7 @@ struct BulkRegionIdentificationPayload: Decodable, Sendable {
     let status: Status
     let candidates: [Candidate]
     let usage: UsageSnapshot?
+    let timings: BulkMinifigScanPayload.Timings?
 
     enum Status: String, Decodable, Sendable {
         case matched
@@ -144,11 +141,7 @@ struct BulkRegionIdentificationPayload: Decodable, Sendable {
     }
 
     var bestCandidate: Candidate? {
-        let priced = candidates.filter {
-            let pricing = $0.result.pricing
-            return pricing.preferredUsedValue != nil || pricing.preferredNewValue != nil
-        }
-        return (priced.isEmpty ? candidates : priced).max(by: { $0.score < $1.score })
+        candidates.max { $0.score < $1.score }
     }
 
     enum CodingKeys: String, CodingKey {
@@ -156,6 +149,7 @@ struct BulkRegionIdentificationPayload: Decodable, Sendable {
         case status
         case candidates
         case usage
+        case timings
     }
 
     init(from decoder: Decoder) throws {
@@ -164,5 +158,6 @@ struct BulkRegionIdentificationPayload: Decodable, Sendable {
         status = try container.decodeIfPresent(Status.self, forKey: .status) ?? .unresolved
         candidates = try container.decodeIfPresent([Candidate].self, forKey: .candidates) ?? []
         usage = try container.decodeIfPresent(UsageSnapshot.self, forKey: .usage)
+        timings = try? container.decode(BulkMinifigScanPayload.Timings.self, forKey: .timings)
     }
 }

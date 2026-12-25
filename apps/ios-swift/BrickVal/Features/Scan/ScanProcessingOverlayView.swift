@@ -68,7 +68,7 @@ struct ScanProcessingOverlayView: View {
 
     private var title: String {
         if showsAverageExplanation, phase == .identifying {
-            return BrickValLocalization.localized("Calculating the average market price")
+            return BrickValLocalization.localized("Checking identity and current market value.")
         }
         return switch phase {
         case .capturing:

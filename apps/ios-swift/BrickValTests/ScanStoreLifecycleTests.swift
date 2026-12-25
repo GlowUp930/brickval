@@ -355,7 +355,7 @@ struct ScanStoreLifecycleTests {
     }
 
     @Test @MainActor
-    func lowConfidenceBulkMatchUsesBestPricedCandidateWithoutReview() async throws {
+    func uncertainBulkMatchRequiresReviewEvenWhenAnAlternativeHasAPrice() async throws {
         var api = BrickValAPIClient.successfulLookupStub
         api.startBulkScan = { _, regions, source in
             #expect(source == .photoLibrary)
@@ -409,7 +409,9 @@ struct ScanStoreLifecycleTests {
               "usage": null
             }
             """#
-            return try JSONDecoder().decode(BulkRegionIdentificationPayload.self, from: Data(json.utf8))
+            let payload = try JSONDecoder().decode(BulkRegionIdentificationPayload.self, from: Data(json.utf8))
+            #expect(payload.bestCandidate?.id == "sh9999")
+            return payload
         }
 
         let store = ScanStore(
@@ -428,15 +430,68 @@ struct ScanStoreLifecycleTests {
             await store.processBulkPresentation(presentation)
         }
 
-        #expect(store.presentedBulkResults?.items.count == 1)
-        #expect(store.presentedBulkResults?.items.first?.result.identifier == "sh1022")
-        #expect(store.presentedBulkResults?.items.first?.confidence == 0.42)
-        #expect(store.presentedBulkResults?.items.first?.orderedCandidates.map(\.identifier) == ["sh1022", "sh0133", "sh9999"])
+        let results = try #require(store.presentedBulkResults)
+        #expect(results.items.isEmpty)
+        #expect(results.isTerminal)
+        #expect(results.unresolvedRegions.count == 1)
+        #expect(results.candidates(for: "photo-1").map(\.identifier) == ["sh9999", "sh1022", "sh0133"])
+        #expect(results.terminalError == nil)
+    }
+
+    @Test @MainActor
+    func disablingAutomaticRecognitionKeepsIntentionalPhotoRetryAvailable() async throws {
+        let uploads = AsyncStream<Data>.makeStream()
+        var api = BrickValAPIClient.successfulLookupStub
+        api.scanMinifigure = { image in
+            uploads.continuation.yield(image)
+            throw APIError(endpoint: "minifig/scan", statusCode: 503, code: "recognition_unavailable", serverMessage: nil)
+        }
+        let store = ScanStore(api: api, errorReporter: RecordingAppErrorReporter())
+        store.setAutomaticScanning(false)
+        #expect(!store.canUseSmartScan)
+        await store.identifyGalleryImage(try recoveryImageData())
+        let originalAttempt = try #require(store.scanAttemptID)
+        #expect(store.canRetryPhoto && !store.photoGuidanceAvailable)
+        store.recordRetryTap(retryKind: "single_photo")
+        await store.retryCamera()
+        uploads.continuation.finish()
+        var images: [Data] = []
+        for await upload in uploads.stream { images.append(upload) }
+        #expect(images.count == 2 && images.first == images.last)
+        #expect(store.scanAttemptID != originalAttempt)
+        store.reset()
+        #expect(!store.canRetryPhoto && !store.canUseSmartScan)
+        store.setAutomaticScanning(true)
+        #expect(store.canUseSmartScan)
+    }
+
+    @Test @MainActor
+    func modeChangeDiscardsLateSingleScanResponse() async throws {
+        let started = AsyncStream<Void>.makeStream()
+        let resume = AsyncStream<Void>.makeStream()
+        var api = BrickValAPIClient.successfulLookupStub
+        api.scanMinifigure = { _ in
+            started.continuation.yield(())
+            for await _ in resume.stream { break }
+            return .notFound(timings: .init(identificationMilliseconds: 2, pricingMilliseconds: nil, totalMilliseconds: 2))
+        }
+        let store = ScanStore(api: api)
+        let data = try recoveryImageData()
+        let task = Task { await store.identifyGalleryImage(data) }
+        for await _ in started.stream { break }
+        store.intent = .bulk
+        resume.continuation.finish()
+        await task.value
+        #expect(store.phase == .searching)
+        #expect(store.presentedSheet == nil && store.frozenImageData == nil)
+        #expect(!store.photoGuidanceAvailable && !store.canRetryPhoto)
     }
 
     @Test @MainActor
     func progressiveBulkPresentationKeepsFourLookupsInFlightAndCompletesPartialFailures() async throws {
         let probe = RecoveryConcurrencyProbe()
+        let failedAttempts = BackendCallProbe()
+        let successes = BackendCallProbe()
         let regions = (0..<5).map { index in
             BulkScanRegion(
                 regionId: "region-\(index)",
@@ -461,9 +516,14 @@ struct ScanStoreLifecycleTests {
         api.identifyBulkRegion = { _, regionID, _ in
             await probe.begin()
             if regionID == "region-4" {
+                await failedAttempts.record()
                 await probe.end()
-                throw ScanStoreLifecycleTestError.unusedEndpoint
+                if await failedAttempts.value() == 1 {
+                    throw APIError(endpoint: "identify-region", statusCode: 503, serverMessage: nil)
+                }
+                return try ScanStoreLifecycleTests.bulkRegionPayload(regionID: regionID)
             }
+            await successes.record()
             do {
                 try await Task.sleep(for: .milliseconds(regionID == "region-0" ? 40 : 10))
             } catch {
@@ -491,6 +551,20 @@ struct ScanStoreLifecycleTests {
         #expect(presentation.items.count == 4)
         #expect(presentation.unresolvedRegions.count == 1)
         #expect(await probe.maximumInFlight() <= 4)
+        #expect(presentation.retryableRegionIDs == ["region-4"])
+        let saved = presentation.resolvedItems.map(\.id)
+        presentation.markSaved(saved)
+        presentation.retryFailedRegions()
+        #expect(presentation.terminalCount == 4)
+        await store.processBulkPresentation(presentation)
+        #expect(await successes.value() == 4)
+        #expect(await failedAttempts.value() == 2)
+        #expect(presentation.isTerminal && presentation.terminalError == nil)
+        #expect(presentation.retryableRegionIDs.isEmpty)
+        #expect(presentation.resolvedItems.filter { !presentation.savedRegionIDs.contains($0.id) }.map(\.id) == ["region-4"])
+        presentation.retryFailedRegions()
+        await store.processBulkPresentation(presentation)
+        #expect(await failedAttempts.value() == 2)
 
         let failedPresentation = BulkScanPresentation(
             imageData: try recoveryImageData(),

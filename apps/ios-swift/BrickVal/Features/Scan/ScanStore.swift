@@ -21,9 +21,8 @@ final class ScanStore {
     var intent: ScanIntent = .single {
         didSet {
             guard oldValue != intent else { return }
-            retryScanPending = false
-            resetDetectionState()
-            if phase != .preparingCamera { phase = .searching }
+            cancelBulkScan()
+            if phase != .preparingCamera { returnToLiveScanner() }
         }
     }
     private(set) var phase: ScanPhase = .idle {
@@ -45,6 +44,29 @@ final class ScanStore {
     }
     var presentedBulkResults: BulkScanPresentation?
     private(set) var smartScanAvailable = true
+    private var autoScanEnabled = true
+    private var loadingPhoto = false
+    private var retryPhoto: Data?
+    private(set) var singleMatches: [ScanReviewCandidate] = []
+    var canRetryPhoto: Bool { intent == .single && retryPhoto != nil }
+    @ObservationIgnored private var detectionRevision = 0
+    @ObservationIgnored private var lastAutomaticTarget: NormalizedBoundingBox?
+    @ObservationIgnored private var absentFrames = 0
+
+    func setAutomaticScanning(_ enabled: Bool) {
+        guard enabled != autoScanEnabled else { return }
+        autoScanEnabled = enabled
+        resetDetectionState()
+        if phase == .holding { phase = .searching }
+    }
+
+    func setPhotoLoading(_ loading: Bool) {
+        loadingPhoto = loading
+        if loading {
+            resetDetectionState()
+            if phase == .holding { phase = .searching }
+        }
+    }
     private(set) var smartScanMessage: String?
     private(set) var detectorModelVersion: String?
     private(set) var isTorchEnabled = false
@@ -88,7 +110,8 @@ final class ScanStore {
     @ObservationIgnored private var autoScanStartedAt: Date?
     @ObservationIgnored private var firstDetectionAt: Date?
     @ObservationIgnored private var bulkScanGeneration = 0
-    @ObservationIgnored private var scanAttemptID: String?
+    @ObservationIgnored private(set) var scanAttemptID: String?
+    @ObservationIgnored private var attemptStartedAt: ContinuousClock.Instant?
     @ObservationIgnored private var scanAttemptNumber = 0
     @ObservationIgnored private var retryScanPending = false
 #if DEBUG
@@ -151,7 +174,8 @@ final class ScanStore {
     var canUseSmartScan: Bool {
         mode == .minifig &&
             intent == .single &&
-            smartScanAvailable &&
+            smartScanAvailable && autoScanEnabled && !loadingPhoto &&
+            presentedSheet == nil && presentedBulkResults == nil &&
             !automaticScanningPausedForReminder &&
             canBeginSingleScan
     }
@@ -260,6 +284,10 @@ final class ScanStore {
     }
 #endif
 
+    func setScanSounds(_ enabled: Bool) {
+        soundEffects.isEnabled = enabled
+    }
+
     func setFeedbackConsent(_ enabled: Bool) {
         feedbackConsent = enabled
     }
@@ -283,6 +311,7 @@ final class ScanStore {
         scanAttemptNumber += 1
         let newAttemptID = UUID().uuidString
         scanAttemptID = newAttemptID
+        attemptStartedAt = .now
 
         var properties: [String: Any] = [
             "scan_attempt_id": newAttemptID,
@@ -302,6 +331,9 @@ final class ScanStore {
     }
 
     private func captureScanStarted(properties: [String: Any]) {
+        detectionRevision &+= 1
+        retryPhoto = nil
+        singleMatches = []
         onReminderScanAttempt?()
         beginScanAttempt(linkPreviousAttempt: retryScanPending)
         retryScanPending = false
@@ -326,6 +358,10 @@ final class ScanStore {
         if usesScanAttemptContext(event), let scanAttemptID {
             fields["scan_attempt_id"] = scanAttemptID
             fields["attempt_number"] = scanAttemptNumber
+            if let attemptStartedAt {
+                let elapsed = attemptStartedAt.duration(to: .now).components
+                fields["elapsed_ms"] = elapsed.seconds * 1_000 + elapsed.attoseconds / 1_000_000_000_000_000
+            }
         }
         captureAnalyticsWithoutAttempt(event, properties: fields)
     }
@@ -334,6 +370,8 @@ final class ScanStore {
         switch event {
         case PostHogEvent.scanStarted,
              PostHogEvent.scanCompleted,
+             PostHogEvent.scanMatchConfirmed,
+             PostHogEvent.bulkScanProgress,
              PostHogEvent.scanFailed,
              PostHogEvent.scanBlocked,
              PostHogEvent.scanErrorShown,
@@ -386,7 +424,7 @@ final class ScanStore {
             phase = .searching
             while !Task.isCancelled {
                 try await Task.sleep(for: .milliseconds(50))
-                guard phase.allowsLiveDetection else { continue }
+                guard phase.allowsLiveDetection, presentedSheet == nil, presentedBulkResults == nil else { continue }
                 if canUseSmartScan || (intent == .bulk && smartScanAvailable) {
                     await processLatestFrame()
                 }
@@ -425,6 +463,15 @@ final class ScanStore {
 
     func retryCamera() async {
         guard case .failed = phase else { return }
+        lastAutomaticTarget = nil
+        if intent == .single, let photo = retryPhoto {
+            guard canBeginSingleScan else { proLimitFeature = .singleScan; return }
+            captureScanStarted(properties: ["scan_type": intent.rawValue, "source": "retry", "capture_mode": "retry"])
+            canCaptureAfterFailure = false
+            do { try await identify(imageData: photo, preparedPhoto: photo) }
+            catch { if !Task.isCancelled { await handleIdentificationError(error) } }
+            return
+        }
 #if DEBUG
         // The no-camera fixture exercises the recovery state machine without
         // starting AVFoundation. Keep this path synchronous so the retry
@@ -463,7 +510,8 @@ final class ScanStore {
 
     func captureManually() async {
         automaticScanningPausedForReminder = false
-        guard phase.allowsLiveDetection || canCaptureAfterFailure else { return }
+        guard !loadingPhoto, presentedSheet == nil, presentedBulkResults == nil,
+              phase.allowsLiveDetection || canCaptureAfterFailure else { return }
         guard canBeginCurrentScan else {
             proLimitFeature = intent == .bulk ? .bulkScan : .singleScan
             captureAnalytics(
@@ -479,6 +527,7 @@ final class ScanStore {
                 "capture_mode": "manual",
             ]
         )
+        let attempt = scanAttemptID
         do {
             canCaptureAfterFailure = false
             phase = .capturing
@@ -492,6 +541,10 @@ final class ScanStore {
             } else {
                 capture = (try await camera.captureFrame(), [])
             }
+            try Task.checkCancellation()
+            guard attempt == scanAttemptID, phase == .capturing else { return }
+            if let bulkGeneration, !isCurrentBulkScan(bulkGeneration) { return }
+            if intent == .single { lastAutomaticTarget = observations.first?.boundingBox; absentFrames = 0 }
             let data = capture.data
             setFrozenImageData(data)
             frozenBulkRegions = capture.regions
@@ -508,7 +561,7 @@ final class ScanStore {
                 bulkGeneration: bulkGeneration
             )
         } catch {
-            if Task.isCancelled { return }
+            guard !Task.isCancelled, attempt == scanAttemptID else { return }
             await handleIdentificationError(error)
         }
     }
@@ -623,6 +676,7 @@ final class ScanStore {
                 "capture_mode": "import",
             ]
         )
+        let attempt = scanAttemptID
         do {
             canCaptureAfterFailure = false
             phase = .capturing
@@ -631,6 +685,7 @@ final class ScanStore {
         } catch is CancellationError {
             return
         } catch {
+            guard attempt == scanAttemptID else { return }
             await handleIdentificationError(error)
         }
     }
@@ -712,7 +767,15 @@ final class ScanStore {
         return ScanReviewCandidate.applying(response.rows, to: candidates)
     }
 
+    func checkSingleMatch() {
+        guard case .result = presentedSheet, singleMatches.count > 1 else { return }
+        phase = .review
+        presentedSheet = .review(ScanReview(candidates: singleMatches))
+    }
+
     func selectReviewCandidate(_ candidate: ScanReviewCandidate) async {
+        guard case .review(let review) = presentedSheet, phase != .identifying else { return }
+        let sheetID = review.id
         do {
             phase = .identifying
             let result: LookupResult
@@ -721,14 +784,17 @@ final class ScanStore {
             } else {
                 result = try await api.lookup(candidate.identifier, .minifig, nil)
             }
+            guard !Task.isCancelled, case .review(let current) = presentedSheet, current.id == sheetID else { return }
+            singleMatches = review.candidates
             phase = .result
             presentedSheet = .result(result)
             soundEffects.play(.cashRegister)
             captureAnalytics(
-                PostHogEvent.scanCompleted,
+                PostHogEvent.scanMatchConfirmed,
                 properties: ["scan_type": intent.rawValue, "outcome": "matched"]
             )
         } catch {
+            guard !Task.isCancelled, case .review(let current) = presentedSheet, current.id == sheetID else { return }
             phase = .failed(error.localizedDescription)
             captureAnalytics(
                 PostHogEvent.scanFailed,
@@ -844,6 +910,7 @@ final class ScanStore {
     }
 
     func reset() {
+        cancelBulkScan()
         if presentedBulkResults != nil {
             presentedBulkResults = nil
             returnToLiveScanner()
@@ -857,6 +924,10 @@ final class ScanStore {
     }
 
     private func returnToLiveScanner() {
+        scanAttemptID = nil
+        attemptStartedAt = nil
+        singleMatches = []
+        retryPhoto = nil
         setFrozenImageData(nil)
         frozenBulkRegions = []
         frozenBulkSource = .camera
@@ -867,7 +938,7 @@ final class ScanStore {
         attemptedProAccessRecovery = false
         canCaptureAfterFailure = false
         retryScanPending = false
-        phase = .searching
+        phase = authorizationStatus == .denied ? .failed(CameraError.permissionDenied.localizedDescription) : .searching
         resetDetectionState()
     }
 
@@ -882,6 +953,7 @@ final class ScanStore {
     }
 
     private func processLatestFrame() async {
+        let revision = detectionRevision
         do {
             let frame = try await camera.latestFrame()
             let now = Date.now
@@ -896,6 +968,8 @@ final class ScanStore {
             } else {
                 batch = try await detector.detect(in: frame)
             }
+            guard revision == detectionRevision, !Task.isCancelled, phase.allowsLiveDetection,
+                  presentedSheet == nil, presentedBulkResults == nil else { return }
             detectorModelVersion = batch.modelVersion
             detectorDetectionMilliseconds = batch.inferenceMilliseconds
             if intent == .bulk {
@@ -905,8 +979,20 @@ final class ScanStore {
                 phase = .searching
                 return
             }
-            guard intent == .single, !automaticScanningPausedForReminder else { return }
+            guard canUseSmartScan else { return }
             observations = batch.observations
+            // Re-arm only after the previous subject leaves or moves. A tap
+            // always permits an intentional repeat, including identical copies.
+            if let last = lastAutomaticTarget {
+                if let box = observations.first?.boundingBox {
+                    absentFrames = 0
+                    guard hypot(box.center.x - last.center.x, box.center.y - last.center.y) > 0.12 else { return }
+                } else {
+                    absentFrames += 1
+                    guard absentFrames >= 2 else { return }
+                }
+                lastAutomaticTarget = nil
+            }
             logDetection(batch, at: now)
             autoSession.observe(batch.observations, deviceStable: deviceStable)
             phase = autoSession.captureRequested ? .capturing : autoSession.phase == .searching ? .searching : .holding
@@ -920,6 +1006,7 @@ final class ScanStore {
         } catch CameraError.frameUnavailable {
             return
         } catch {
+            guard revision == detectionRevision, !Task.isCancelled else { return }
             disableSmartScan(message: BrickValLocalization.localized("Automatic scanning paused because the on-device detector could not start."))
         }
     }
@@ -928,7 +1015,7 @@ final class ScanStore {
         frame: CameraFrame,
         focusBox: NormalizedBoundingBox
     ) async {
-        guard !automaticScanningPausedForReminder else { return }
+        guard canUseSmartScan, !Task.isCancelled else { return }
         guard canBeginSingleScan else {
             proLimitFeature = .singleScan
             resetDetectionState()
@@ -942,17 +1029,28 @@ final class ScanStore {
                 "capture_mode": "automatic",
             ]
         )
+        let attempt = scanAttemptID
+        let revision = detectionRevision
         do {
             let captureStartedAt = Date.now
             let data = try await camera.jpegData(for: frame)
+            try Task.checkCancellation()
+            guard attempt == scanAttemptID else { return }
+            guard canUseSmartScan, phase == .capturing, revision == detectionRevision else {
+                if phase == .capturing { returnToLiveScanner() }
+                return
+            }
+            lastAutomaticTarget = focusBox
+            absentFrames = 0
             setFrozenImageData(data)
             frozenBulkRegions = []
             attemptedProAccessRecovery = false
             logCaptureDuration(since: captureStartedAt, automatic: true)
-            try await identify(imageData: data, focusBox: focusBox)
+            try await identify(imageData: data, focusBox: focusBox, automatic: true)
         } catch is CancellationError {
             return
         } catch {
+            guard attempt == scanAttemptID else { return }
             await handleIdentificationError(error)
         }
     }
@@ -960,6 +1058,8 @@ final class ScanStore {
     private func identify(
         imageData: Data,
         focusBox: NormalizedBoundingBox? = nil,
+        automatic: Bool = false,
+        preparedPhoto: Data? = nil,
         bulkRegions: [BulkScanRegion] = [],
         bulkSource: BulkScanSource = .camera,
         bulkGeneration: Int? = nil
@@ -1012,6 +1112,7 @@ final class ScanStore {
             if !bulkRegions.isEmpty,
                let startBulkScan = api.startBulkScan,
                api.identifyBulkRegion != nil {
+                let sessionStarted = ContinuousClock.now
                 let start = try await startBulkScan(image, bulkRegions, bulkSource)
                 if let bulkGeneration {
                     guard isCurrentBulkScan(bulkGeneration) else { throw CancellationError() }
@@ -1054,14 +1155,13 @@ final class ScanStore {
                     source: bulkSource,
                     sessionToken: start.sessionToken
                 )
-                captureAnalytics(
-                    PostHogEvent.scanCompleted,
-                    properties: [
-                        "scan_type": ScanIntent.bulk.rawValue,
-                        "source": bulkSource == .photoLibrary ? "photo_library" : "camera",
-                        "outcome": "results_ready",
-                    ]
-                )
+                captureAnalytics(PostHogEvent.bulkScanProgress, properties: [
+                    "stage": "session_started",
+                    "scan_type": ScanIntent.bulk.rawValue,
+                    "detected_count": regions.count,
+                    "detection_ms": detectorDetectionMilliseconds ?? -1,
+                    "session_request_ms": Self.milliseconds(since: sessionStarted),
+                ])
                 return
             }
 
@@ -1071,9 +1171,10 @@ final class ScanStore {
             if let bulkGeneration {
                 guard isCurrentBulkScan(bulkGeneration) else { throw CancellationError() }
             }
-            let items = response.items.map(\.normalized) + response.reviewItems.compactMap(\.bestResultItem)
+            let items = response.items.map(\.normalized)
+            let review = response.reviewItems.compactMap(\.bestResultItem)
             guard let frozenImageData,
-                  !items.isEmpty || !response.reviewItems.isEmpty || !response.unresolvedRegions.isEmpty
+                  !items.isEmpty || !review.isEmpty || !response.unresolvedRegions.isEmpty
             else {
                 self.setFrozenImageData(nil)
                 phase = .failed(BrickValLocalization.localized("No priced minifigures were found. Try a brighter photo with the figures separated and facing forward."))
@@ -1090,32 +1191,62 @@ final class ScanStore {
             }
             monetization?.recordSuccessfulBulk(serverUsage: response.usage)
             phase = .review
-            presentedBulkResults = BulkScanPresentation(
+            let presentation = BulkScanPresentation(
                 imageData: frozenImageData,
-                items: items,
+                items: items + review,
                 unresolvedRegions: response.unresolvedRegions.map(\.boundingBox),
                 recoveryToken: response.recoveryToken,
                 source: bulkSource
             )
+            for item in review {
+                presentation.markUnresolved(item.id, candidates: item.orderedCandidates)
+            }
+            presentedBulkResults = presentation
             logBulkResult(response, startedAt: startedAt)
             captureAnalytics(
                 PostHogEvent.scanCompleted,
                 properties: [
                     "scan_type": ScanIntent.bulk.rawValue,
                     "source": bulkSource == .photoLibrary ? "photo_library" : "camera",
-                    "outcome": "results_ready",
+                    "outcome": items.isEmpty ? "needs_review" : "results_ready",
+                    "review_count": review.count,
                     "result_count": items.count,
                 ]
             )
             return
         }
 
-        let image = try await imageProcessor.finalScanImage(from: imageData, focusBox: focusBox)
+        let attempt = scanAttemptID
+        let revision = detectionRevision
+        let image: Data
+        if let preparedPhoto { image = preparedPhoto }
+        else { image = try await imageProcessor.finalScanImage(from: imageData, focusBox: focusBox) }
+        try Task.checkCancellation()
+        guard scanAttemptID == attempt, intent == .single else { return }
+        if automatic && (!canUseSmartScan || revision != detectionRevision) {
+            returnToLiveScanner()
+            return
+        }
         if mode == .minifig, intent == .single {
-            switch try await api.scanMinifigure(image) {
+            let response: MinifigScanResult
+            do { response = try await api.scanMinifigure(image) }
+            catch {
+                guard !Task.isCancelled, scanAttemptID == attempt, intent == .single else { return }
+                let status = (error as? APIError)?.statusCode
+                if error is URLError || status == 408 || status == 429 || (status ?? 0) >= 500 {
+                    retryPhoto = image
+                }
+                throw error
+            }
+            guard !Task.isCancelled, scanAttemptID == attempt, intent == .single else { return }
+            switch response {
             case .matched(let identification, let lookup, let timings, let usage):
                 if lookup.pricingAvailability != .unavailable {
                     monetization?.recordSuccessfulSingle(serverUsage: usage)
+                }
+                singleMatches = ScanReviewCandidate.make(from: [identification]).map { candidate in
+                    guard candidate.id == lookup.identifier.lowercased() else { return candidate }
+                    return ScanReviewCandidate(identifier: candidate.identifier, score: candidate.score, result: lookup)
                 }
                 phase = .result
                 presentedSheet = .result(lookup)
@@ -1226,6 +1357,13 @@ final class ScanStore {
         )
     }
 
+    // Only the local detector runs here. Never enter the identification or allowance paths.
+    func prepareOnboardingPreview(_ data: Data, source: BulkScanSource) async throws -> Bool {
+        let image = try await imageProcessor.bulkScanImage(from: data)
+        try Task.checkCancellation()
+        return try await presentLockedBulkPreview(imageData: image, bulkRegions: [], bulkSource: source)
+    }
+
     private func presentLockedBulkPreview(
         imageData: Data,
         bulkRegions: [BulkScanRegion],
@@ -1241,6 +1379,7 @@ final class ScanStore {
             detectorModelVersion = detection.modelVersion
             detectorDetectionMilliseconds = detection.inferenceMilliseconds
         }
+        try Task.checkCancellation()
         guard !previewRegions.isEmpty else { return false }
 
         frozenBulkRegions = previewRegions
@@ -1276,15 +1415,22 @@ final class ScanStore {
               let sessionToken = presentation.sessionToken
         else { return }
 
-        let processor = imageProcessor
+        let regions = presentation.regions.filter {
+            presentation.regionStates[$0.regionId]?.isTerminal == false
+        }
+        guard !regions.isEmpty else { return }
+        bulkProcessingCompleted = presentation.terminalCount
         let imageData = presentation.imageData
+        let processor = ImageProcessor(bulkSource: imageData)
+        let logger = performanceLogger
+        var firstFailure: String?
         var usage: UsageSnapshot?
         var nextIndex = 0
         var inFlight = 0
         var sawProLimit = false
 
         await withTaskGroup(of: BulkRegionOutcome.self) { group in
-            while nextIndex < presentation.regions.count || inFlight > 0 {
+            while nextIndex < regions.count || inFlight > 0 {
                 guard !Task.isCancelled,
                       presentedBulkResults?.id == presentation.id,
                       presentation.accessMode == .real
@@ -1293,26 +1439,31 @@ final class ScanStore {
                     return
                 }
 
-                while nextIndex < presentation.regions.count && inFlight < 4 {
-                    let region = presentation.regions[nextIndex]
+                while nextIndex < regions.count && inFlight < 4 {
+                    let region = regions[nextIndex]
                     nextIndex += 1
                     inFlight += 1
                     presentation.markLoading(region.regionId)
                     group.addTask {
                         do {
                             try Task.checkCancellation()
+                            let cropStarted = ContinuousClock.now
                             let crop = try await processor.bulkRegionImage(
                                 from: imageData,
                                 region: region.boundingBox,
                                 contextRatio: 0.25
                             )
+                            try Task.checkCancellation()
+                            let requestStarted = ContinuousClock.now
                             let first = try await identifyBulkRegion(crop, region.regionId, sessionToken)
+                            Self.logRegionTimings(first, cropStarted: cropStarted, requestStarted: requestStarted, wider: false, logger: logger)
                             let payload = try await Self.retryWeakBulkRegion(
                                 first: first,
                                 imageData: imageData,
                                 region: region,
                                 processor: processor,
                                 sessionToken: sessionToken,
+                                logger: logger,
                                 identifyBulkRegion: identifyBulkRegion
                             )
                             return .completed(region: region, payload: payload)
@@ -1327,13 +1478,17 @@ final class ScanStore {
                 }
 
                 guard let outcome = await group.next() else { continue }
+                guard !Task.isCancelled, presentedBulkResults?.id == presentation.id else {
+                    group.cancelAll()
+                    return
+                }
                 inFlight -= 1
                 bulkProcessingCompleted += 1
 
                 switch outcome {
                 case .completed(let region, let payload):
                     usage = usage ?? payload.usage
-                    guard payload.status != .unresolved,
+                    guard payload.status == .matched,
                           let candidate = payload.bestCandidate
                     else {
                         presentation.markUnresolved(
@@ -1348,16 +1503,29 @@ final class ScanStore {
                         result: result,
                         boundingBox: region.boundingBox,
                         confidence: candidate.score,
-                        candidates: payload.candidates.map(\.normalized)
+                        candidates: payload.candidates.sorted { $0.score > $1.score }.map(\.normalized)
                     ))
                 case .failed(let region, let error):
+                    if firstFailure == nil {
+                        firstFailure = error?.localizedDescription ?? BrickValLocalization.localized("Something went wrong. Please try again in a moment.")
+                    }
                     if let error {
                         usage = usage ?? error.usage
                         sawProLimit = sawProLimit || (
                             error.isProLimit && error.feature == .bulkScan
                         )
                     }
-                    presentation.markUnresolved(region.regionId)
+                    let status = error?.statusCode ?? 0
+                    let retryable = status == 0 || status == 429 || status == 408 || status >= 500
+                    presentation.markUnresolved(region.regionId, retryable: retryable)
+                    if [401, 402, 429].contains(status) {
+                        // The session cannot accept more requests. Keep in-flight successes.
+                        firstFailure = error?.localizedDescription
+                        for remaining in regions.dropFirst(nextIndex) {
+                            presentation.markUnresolved(remaining.regionId, retryable: retryable)
+                        }
+                        nextIndex = regions.count
+                    }
                 }
             }
         }
@@ -1385,15 +1553,71 @@ final class ScanStore {
                 presentation.terminalError = BrickValLocalization.localized("You've reached the bulk scan limit. Upgrade to continue.")
                 proLimitFeature = .bulkScan
             }
-        } else if presentation.successfulCount == 0 {
+            return
+        }
+
+        presentation.lastResponseAt = .now
+        let confirmedCount = presentation.successfulCount
+        let reviewCount = presentation.reviewCount
+        let hasResults = confirmedCount + reviewCount > 0
+        captureAnalytics(
+            presentation.retryNumber > 0 ? PostHogEvent.bulkScanProgress :
+                (hasResults ? PostHogEvent.scanCompleted : PostHogEvent.scanFailed),
+            properties: [
+                "scan_type": ScanIntent.bulk.rawValue,
+                "stage": "last_response",
+                "retry_number": presentation.retryNumber,
+                "failed_count": presentation.retryableRegionIDs.count,
+                "source": presentation.source == .photoLibrary ? "photo_library" : "camera",
+                "outcome": hasResults ? (confirmedCount > 0 ? "results_ready" : "needs_review")
+                    : (firstFailure == nil ? "not_found" : "service_error"),
+                "result_count": confirmedCount,
+                "review_count": reviewCount,
+            ]
+        )
+        presentation.terminalError = firstFailure
+        if !hasResults && firstFailure == nil && presentation.successfulCount == 0 {
             presentation.terminalError = BrickValLocalization.localized("We couldn't identify any figures. Try a brighter photo with the figures separated and facing forward.")
-        } else {
+        }
+        if hasResults {
             monetization?.recordSuccessfulBulk(serverUsage: usage)
-            if monetization?.isSignedIn == true,
+            if monetization?.policy.requiresSubscription == false, monetization?.isSignedIn == true,
                let referralStatus = try? await api.referralStatus() {
                 monetization?.applyReferralStatus(referralStatus)
             }
         }
+    }
+
+    func recordBulkProgress(_ stage: String, presentation: BulkScanPresentation) {
+        guard presentedBulkResults?.id == presentation.id, presentation.accessMode == .real else { return }
+        var fields: [String: Any] = [
+            "stage": stage,
+            "scan_type": ScanIntent.bulk.rawValue,
+            "result_count": presentation.successfulCount,
+            "review_count": presentation.reviewCount,
+            "pending_count": presentation.regions.count - presentation.terminalCount,
+            "retry_number": presentation.retryNumber,
+        ]
+        if let last = presentation.lastResponseAt {
+            let delta = last.duration(to: .now).components
+            fields["since_last_response_ms"] = delta.seconds * 1_000 + delta.attoseconds / 1_000_000_000_000_000
+        }
+        captureAnalytics(PostHogEvent.bulkScanProgress, properties: fields)
+    }
+
+    nonisolated private static func milliseconds(since start: ContinuousClock.Instant, until end: ContinuousClock.Instant = .now) -> Int64 {
+        let duration = start.duration(to: end).components
+        return duration.seconds * 1_000 + duration.attoseconds / 1_000_000_000_000_000
+    }
+
+    nonisolated private static func logRegionTimings(
+        _ payload: BulkRegionIdentificationPayload, cropStarted: ContinuousClock.Instant,
+        requestStarted: ContinuousClock.Instant, wider: Bool, logger: Logger
+    ) {
+        let crop = milliseconds(since: cropStarted, until: requestStarted)
+        let request = milliseconds(since: requestStarted)
+        let timing = payload.timings
+        logger.info("bulk_crop_ms=\(crop, privacy: .public) request_ms=\(request, privacy: .public) server_ms=\(timing?.totalMilliseconds ?? -1, privacy: .public) recognition_ms=\(timing?.identificationMilliseconds ?? -1, privacy: .public) pricing_ms=\(timing?.pricingMilliseconds ?? -1, privacy: .public) wider=\(wider, privacy: .public)")
     }
 
     nonisolated private static func retryWeakBulkRegion(
@@ -1402,23 +1626,23 @@ final class ScanStore {
         region: BulkScanRegion,
         processor: ImageProcessor,
         sessionToken: String,
+        logger: Logger,
         identifyBulkRegion: @escaping @Sendable (Data, String, String) async throws -> BulkRegionIdentificationPayload
     ) async throws -> BulkRegionIdentificationPayload {
-        let score = first.candidates.first?.score ?? 0
-        guard first.status != .matched || score < 0.60 else { return first }
-
-        do {
-            let widerCrop = try await processor.bulkRegionImage(
-                from: imageData,
-                region: region.boundingBox,
-                contextRatio: 0.40
-            )
-            return try await identifyBulkRegion(widerCrop, region.regionId, sessionToken)
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch {
-            return first
-        }
+        // A wider crop can include a neighbour. Never replace a plausible match.
+        guard first.status == .unresolved, first.candidates.isEmpty else { return first }
+        try Task.checkCancellation()
+        let cropStarted = ContinuousClock.now
+        let widerCrop = try await processor.bulkRegionImage(
+            from: imageData,
+            region: region.boundingBox,
+            contextRatio: 0.40
+        )
+        try Task.checkCancellation()
+        let requestStarted = ContinuousClock.now
+        let result = try await identifyBulkRegion(widerCrop, region.regionId, sessionToken)
+        logRegionTimings(result, cropStarted: cropStarted, requestStarted: requestStarted, wider: true, logger: logger)
+        return result
     }
 
     private func disableSmartScan(message: String) {
@@ -1448,19 +1672,24 @@ final class ScanStore {
     }
 
     private func handleIdentificationError(_ error: Error) async {
-        if error is CancellationError { return }
+        if Task.isCancelled || error is CancellationError { return }
         if let apiError = error as? APIError, apiError.isProLimit {
             if isProSubscriber {
                 reportScanError(error, statusCode: apiError.statusCode)
-                if await attemptProAccessRecovery(), let frozenImageData {
+                let previousAttempt = scanAttemptID
+                let recovered = await attemptProAccessRecovery()
+                guard !Task.isCancelled, previousAttempt == scanAttemptID else { return }
+                if recovered, let frozenImageData {
                     do {
                         try await identify(
                             imageData: frozenImageData,
                             bulkRegions: frozenBulkRegions,
-                            bulkSource: frozenBulkSource
+                            bulkSource: frozenBulkSource,
+                            bulkGeneration: intent == .bulk ? bulkScanGeneration : nil
                         )
                         return
                     } catch {
+                        guard !Task.isCancelled, previousAttempt == scanAttemptID else { return }
                         phase = .failed(BrickValLocalization.localized("We couldn't verify Pro access. Check your connection and try again."))
                         return
                     }
@@ -1519,7 +1748,8 @@ final class ScanStore {
         phase = .failed(error.localizedDescription)
         captureAnalytics(
             PostHogEvent.scanFailed,
-            properties: ["scan_type": intent.rawValue, "status_code": statusCode]
+            properties: ["scan_type": intent.rawValue, "status_code": statusCode,
+                         "outcome": canRetryPhoto ? "temporary_error" : "request_failed"]
         )
     }
 
@@ -1560,6 +1790,7 @@ final class ScanStore {
     }
 
     private func resetDetectionState() {
+        detectionRevision &+= 1
         observations = []
         autoSession = AutoScanSession()
         bulkDetectionTracker.reset()

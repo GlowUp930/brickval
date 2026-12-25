@@ -128,16 +128,16 @@ struct MonetizationStoreTests {
             initialPolicy: policy(singleDaily: true)
         )
 
-        #expect(store.scanReminder(isPro: false) == "3 free scans left today")
+        #expect(store.scanReminder(isPro: false) == BrickValLocalization.localized("\(3) free scan left today"))
         store.recordSuccessfulSingle(serverUsage: nil)
-        #expect(store.scanReminder(isPro: false) == "2 free scans left today")
+        #expect(store.scanReminder(isPro: false) == BrickValLocalization.localized("\(2) free scan left today"))
         store.recordSuccessfulSingle(serverUsage: nil)
-        #expect(store.scanReminder(isPro: false) == "1 free scan left today")
+        #expect(store.scanReminder(isPro: false) == BrickValLocalization.localized("\(1) free scan left today"))
         store.recordSuccessfulSingle(serverUsage: nil)
-        #expect(store.scanReminder(isPro: false) == "No free scans left today")
+        #expect(store.scanReminder(isPro: false) == BrickValLocalization.localized("No free scans left today"))
         #expect(store.canUseSingle(isPro: false) == false)
         #expect(store.canUseSingle(isPro: true))
-        #expect(store.scanReminder(isPro: true) == "Unlimited scans")
+        #expect(store.scanReminder(isPro: true) == BrickValLocalization.localized("Unlimited scans"))
     }
 
     @Test func anonymousDailyAllowanceResetsOnTheNextUtcDay() {

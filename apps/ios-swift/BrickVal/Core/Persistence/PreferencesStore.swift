@@ -6,9 +6,12 @@ import SwiftUI
 @MainActor
 final class PreferencesStore {
     var isReplayingOnboarding = false
+    // Keeps the status bar readable during the lot demo's dark reveal. Never persisted.
+    var isShowingDarkOnboarding = false
     var shouldReturnToOnboardingAccount = false
     var hasCompletedOnboarding: Bool { didSet { save(hasCompletedOnboarding, for: Keys.onboarding) } }
     var primaryGoal: PrimaryGoal? { didSet { save(primaryGoal?.rawValue, for: Keys.goal) } }
+    var scanSoundsEnabled: Bool { didSet { save(scanSoundsEnabled, for: Keys.sounds) } }
     var smartAutoScanEnabled: Bool { didSet { save(smartAutoScanEnabled, for: Keys.smartScan) } }
     var scanImprovementConsent: Bool { didSet { save(scanImprovementConsent, for: Keys.consent) } }
     var theme: ThemePreference { didSet { save(theme.rawValue, for: Keys.theme) } }
@@ -53,6 +56,7 @@ final class PreferencesStore {
         self.defaults = defaults
         hasCompletedOnboarding = defaults.bool(forKey: Keys.onboarding)
         primaryGoal = defaults.string(forKey: Keys.goal).flatMap(PrimaryGoal.init(rawValue:))
+        scanSoundsEnabled = defaults.object(forKey: Keys.sounds) as? Bool ?? true
         smartAutoScanEnabled = defaults.object(forKey: Keys.smartScan) as? Bool ?? true
         scanImprovementConsent = defaults.bool(forKey: Keys.consent)
         theme = defaults.string(forKey: Keys.theme).flatMap(ThemePreference.init(rawValue:)) ?? .dark
@@ -115,6 +119,7 @@ final class PreferencesStore {
     private enum Keys {
         static let onboarding = "has_completed_onboarding"
         static let goal = "primary_goal"
+        static let sounds = "brickval_scan_sounds"
         static let smartScan = "brickval_smart_auto_scan"
         static let consent = "brickval_scan_improvement_consent"
         static let theme = "brickval_theme_preference"

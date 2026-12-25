@@ -41,7 +41,7 @@ struct APIError: LocalizedError, Sendable {
         case "session_expired", "recovery_expired":
             return BrickValLocalization.localized("This scan session has expired. Retake the photo to try again.")
         case "rate_limited":
-            return BrickValLocalization.localized("This scan is still processing. Please try again shortly.")
+            return BrickValLocalization.localized("Too many requests. Please try again shortly.")
         case "invalid_json", "invalid_request", "invalid_action", "invalid_scan_mode", "invalid_guided_bulk_scan", "invalid_regions":
             return BrickValLocalization.localized("We couldn't complete that request. Check the details and try again.")
         case "invalid_form_data":
@@ -86,7 +86,7 @@ struct APIError: LocalizedError, Sendable {
             return BrickValLocalization.localized("We couldn't complete that request. Check the details and try again.")
         case "invalid_installation", "referral_unavailable", "monetization_unavailable", "usage_unavailable":
             return BrickValLocalization.localized("Something went wrong. Please try again in a moment.")
-        case "upstream", "internal", "service_unavailable", "database_update_failed", "invalid_signature", "invalid_user_id", "missing_event_data", "missing_signature", "webhook_failed", "webhook_not_configured":
+        case "recognition_unavailable", "upstream", "internal", "service_unavailable", "database_update_failed", "invalid_signature", "invalid_user_id", "missing_event_data", "missing_signature", "webhook_failed", "webhook_not_configured":
             return BrickValLocalization.localized("Something went wrong. Please try again in a moment.")
         default:
             switch statusCode {

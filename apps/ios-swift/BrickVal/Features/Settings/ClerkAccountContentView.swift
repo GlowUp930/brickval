@@ -17,6 +17,7 @@ struct ClerkAccountContentView: View {
             } else {
                 VStack(spacing: 0) {
                     UserProfileView(isDismissible: false)
+                        .disabled(isDeleting)
                     Button("Delete Brickvalue account", role: .destructive) {
                         showDeleteConfirmation = true
                     }
@@ -26,9 +27,7 @@ struct ClerkAccountContentView: View {
             }
         }
         .navigationTitle("Manage Account")
-        .task(id: clerk.user?.id) {
-            await coordinator?.synchronizeIdentity(userID: clerk.user?.id)
-        }
+        .interactiveDismissDisabled(isDeleting)
         .confirmationDialog(
             "Permanently delete your account?",
             isPresented: $showDeleteConfirmation,
@@ -40,7 +39,7 @@ struct ClerkAccountContentView: View {
         } message: {
             Text("This removes your Brickvalue account and local collection. This cannot be undone.")
         }
-        .alert("Account was not deleted", isPresented: Binding(
+        .alert("Manage Account", isPresented: Binding(
             get: { deletionError != nil },
             set: { if !$0 { deletionError = nil } }
         )) {
@@ -51,17 +50,21 @@ struct ClerkAccountContentView: View {
     }
 
     private func deleteAccount() async {
-        guard let coordinator else { return }
+        guard !isDeleting, let coordinator, let userID = clerk.user?.id,
+              collection.ownerKey == CollectionRepository.key(userID) else { return }
+        let deletingCollection = collection
         isDeleting = true
         defer { isDeleting = false }
         do {
-            // Clear confirmed local data first so a lost server response cannot leave it behind.
-            try await collection.clearForAccountDeletion()
             try await coordinator.apiClient.deleteAccount()
-            try? await clerk.auth.signOut()
-            await coordinator.synchronizeIdentity(userID: nil)
         } catch {
             deletionError = error.localizedDescription
+            return
         }
+        // A confirmed deletion must finish cleanup even if signing out fails.
+        // The store persists a cleanup marker if the disk write is interrupted.
+        do { try await deletingCollection.clearForAccountDeletion() }
+        catch { deletionError = BrickValLocalization.localized("Account deleted. Reopen the app to finish removing local data.") }
+        if clerk.user?.id == userID { try? await clerk.auth.signOut() }
     }
 }

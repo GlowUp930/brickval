@@ -44,6 +44,40 @@ struct PreparedHistoryTests {
         #expect(store.preparedHistory.items.isEmpty)
     }
 
+    @Test func lastSoldUsesTheNewestCompletedSaleForEachCondition() throws {
+        let now = try #require(sale("2026-12-20T00:00:00Z").timestamp)
+        var item = CollectionItem(setNumber: "col164", itemType: .minifig, name: "Mr. Gold", theme: "Series 10")
+        item.marketSales = [
+            sale("2026-03-02T09:00:00Z"),
+            sale("2026-12-12T09:00:00Z"),
+            sale("2026-12-19T09:00:00Z", source: "listing"),
+            sale("2027-01-05T09:00:00Z"),
+            sale("not a date"),
+        ]
+        item.alternateMarketSales = [sale("2026-11-30T09:00:00Z")]
+
+        let history = PortfolioHistoryBuilder.prepare(items: [item], now: now)
+
+        #expect(history.lastSold[item.id] == sale("2026-12-12T09:00:00Z").timestamp)
+        let used = DetailConditionOption.used.collectionItem(from: item)
+        #expect(history.lastSold[used.id] == sale("2026-11-30T09:00:00Z").timestamp)
+    }
+
+    @Test func lastSoldIsMissingWhenOnlyListingsExist() throws {
+        let now = try #require(sale("2026-12-20T00:00:00Z").timestamp)
+        var item = CollectionItem(setNumber: "col164", itemType: .minifig, name: "Mr. Gold", theme: "Series 10")
+        item.marketSales = [sale("2026-12-19T09:00:00Z", source: "listing")]
+
+        let history = PortfolioHistoryBuilder.prepare(items: [item], now: now)
+
+        #expect(history.items[item.id] != nil)
+        #expect(history.lastSold[item.id] == nil)
+    }
+
+    private func sale(_ date: String, source: String? = nil) -> CollectionMarketSale {
+        CollectionMarketSale(date: date, priceUSD: 8_299, quantity: 1, source: source)
+    }
+
     @Test func dateBoundaryRefreshesWithoutNetworkAndInvalidDatesAreRejected() async throws {
         let store = CollectionStore(repository: CollectionRepository(fileURL: URL.temporaryDirectory.appending(path: UUID().uuidString)))
         var item = CollectionItem(setNumber: "1", itemType: .set, name: "Fixture", theme: "LEGO")

@@ -3,6 +3,14 @@ import SwiftUI
 import UIKit
 
 actor ImageProcessor {
+    // Only a processor scoped to one bulk session retains the oriented source.
+    private let bulkSource: Data?
+    private var bulkImage: UIImage?
+
+    init(bulkSource: Data? = nil) {
+        self.bulkSource = bulkSource
+    }
+
     func detectionSample(from data: Data, mode: DetectionSampleMode) throws -> Data {
         guard let image = UIImage(data: data) else { throw CameraError.invalidImage }
         let plan = DetectionSamplePlanner.plan(
@@ -87,8 +95,15 @@ actor ImageProcessor {
         region: NormalizedBoundingBox,
         contextRatio: CGFloat = 0.25
     ) throws -> Data {
-        guard let image = UIImage(data: data) else { throw CameraError.invalidImage }
-        let normalized = normalize(image)
+        try Task.checkCancellation()
+        let normalized: UIImage
+        if let bulkImage, bulkSource == data {
+            normalized = bulkImage
+        } else {
+            guard let image = UIImage(data: data) else { throw CameraError.invalidImage }
+            normalized = normalize(image)
+            if bulkSource == data { bulkImage = normalized }
+        }
         guard let rect = FocusedScanCropPlanner.cropRect(
             for: region,
             imageSize: normalized.size,

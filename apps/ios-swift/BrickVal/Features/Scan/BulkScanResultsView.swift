@@ -1,4 +1,5 @@
 import PostHog
+import StoreKit
 import SwiftUI
 import OSLog
 
@@ -51,6 +52,7 @@ private enum BulkResultsPresentationPhase {
 struct BulkScanResultsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(NotificationCoordinator.self) private var notifications
+    @Environment(\.requestReview) private var requestReview
     @State private var recordedUsableResult = false
     @Environment(CollectionStore.self) private var collection
     @Environment(EntitlementStore.self) private var entitlements
@@ -67,6 +69,7 @@ struct BulkScanResultsView: View {
 
     let presentation: BulkScanPresentation
     let store: ScanStore
+    let onboardingPreviewFinished: (() -> Void)?
 
     @State private var itemStates: [BulkScanItemState]
     @State private var unresolvedRegions: [NormalizedBoundingBox]
@@ -76,6 +79,8 @@ struct BulkScanResultsView: View {
     @State private var correctionRequestID = 0
     @State private var retriedRegionIDs: Set<String> = []
     @State private var isSaving = false
+    private var savedRegionIDs: Set<String> { presentation.savedRegionIDs }
+    @State private var skipReveal = false
     @State private var errorMessage: String?
     @State private var revealSession: BulkRevealSession
     @State private var presentationPhase: BulkResultsPresentationPhase = .compactIntro
@@ -103,7 +108,8 @@ struct BulkScanResultsView: View {
         category: "BulkMatchCorrection"
     )
 
-    init(presentation: BulkScanPresentation, store: ScanStore, preview: UIImage? = nil) {
+    init(presentation: BulkScanPresentation, store: ScanStore, preview: UIImage? = nil, onboardingPreviewFinished: (() -> Void)? = nil) {
+        self.onboardingPreviewFinished = onboardingPreviewFinished
         self.presentation = presentation
         self.store = store
         self.preview = preview
@@ -153,9 +159,12 @@ struct BulkScanResultsView: View {
         .interactiveDismissDisabled(isSaving)
         .onDisappear {
             correctionRequestID += 1
+            if !presentation.isTerminal {
+                store.recordBulkProgress("abandoned", presentation: presentation)
+            }
             store.reset()
         }
-        .task(id: "\(presentation.id.uuidString)-\(presentation.accessMode.rawValue)") {
+        .task(id: "\(presentation.id.uuidString)-\(presentation.accessMode.rawValue)-\(skipReveal)") {
             await runRevealProgressively()
         }
         .task(id: "\(presentation.id.uuidString)-preview-\(preview != nil)") {
@@ -164,19 +173,27 @@ struct BulkScanResultsView: View {
             guard !Task.isCancelled else { return }
             capturedImage = image
         }
-        .task(id: presentation.id) {
+        .task(id: presentation.retryNumber) {
             guard presentation.accessMode == .real else { return }
             await store.processBulkPresentation(presentation)
         }
-        .task(id: "retention-\(presentation.resolvedItems.count)-\(reviewInteractionReady)") {
-            guard reviewInteractionReady, presentation.accessMode == .real, !presentation.resolvedItems.isEmpty, !recordedUsableResult else { return }
+        .task(id: "retention-\(presentation.resolvedItems.count)-\(reviewInteractionReady)-\(capturedImage != nil)") {
+            guard reviewInteractionReady, capturedImage != nil, presentation.accessMode == .real, !presentation.resolvedItems.isEmpty, !recordedUsableResult else { return }
             recordedUsableResult = true
+            store.recordBulkProgress("first_usable_result", presentation: presentation)
             notifications.recordMeaningfulActivity("usable_scan", hasCollection: !collection.items.isEmpty, usableScan: true,
                 accessAllowed: monetization.accessCohort != .hardTrial || entitlements.isPro)
+        }
+        .onChange(of: reviewInteractionReady && presentation.lastResponseAt != nil && capturedImage != nil) { _, ready in
+            if ready { store.recordBulkProgress("controls_enabled", presentation: presentation) }
         }
         .safeAreaInset(edge: .bottom) { RetentionReminderInvitationView().padding(.horizontal, 16) }
         .onChange(of: presentation.revision) { _, _ in
             syncPresentation()
+            guard presentation.accessMode == .real, presentation.sessionToken != nil else { return }
+            // The sweep only uses time already spent waiting for recognition.
+            if !skipReveal && presentation.terminalCount > 0 { skipReveal = true }
+            if presentation.isTerminal && !itemStates.isEmpty { finishReveal() }
         }
         .onAppear {
             syncPresentation()
@@ -186,6 +203,8 @@ struct BulkScanResultsView: View {
         .sheet(item: $selectedMatchTarget) { target in
             BulkMatchCorrectionSheet(
                 target: target,
+                photo: capturedImage,
+                store: store,
                 accent: accent,
                 onRetry: { await retryUnresolvedRegion(target.regionID) },
                 onSelect: { candidate in
@@ -224,8 +243,28 @@ struct BulkScanResultsView: View {
     private var reviewLayout: some View {
         VStack(spacing: 14) {
             header
+            if !presentation.isTerminal {
+                HStack(spacing: 12) {
+                    ProgressView(value: Double(presentation.terminalCount), total: Double(max(1, presentation.regions.count)))
+                        .tint(accent)
+                    Text(verbatim: "\(presentation.terminalCount) / \(presentation.regions.count)")
+                        .font(.subheadline.monospacedDigit().weight(.semibold))
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Bulk scan")
+                .accessibilityValue(Text(verbatim: "\(presentation.terminalCount) / \(presentation.regions.count)"))
+            }
             if let terminalError = presentation.terminalError {
-                Label(terminalError, systemImage: "exclamationmark.triangle")
+                HStack {
+                    Label(terminalError, systemImage: "exclamationmark.triangle")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if !presentation.retryableRegionIDs.isEmpty && presentation.isTerminal {
+                        Button("Retry") { presentation.retryFailedRegions() }
+                            .buttonStyle(.bordered)
+                            .disabled(isSaving)
+                            .accessibilityIdentifier("bulkResults.retryFailed")
+                    }
+                }
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.orange)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -240,7 +279,7 @@ struct BulkScanResultsView: View {
                 resultCarousel
             } else {
                 reviewPhotoStage
-                    .frame(maxWidth: .infinity, minHeight: 360, maxHeight: 620)
+                    .frame(maxWidth: .infinity, minHeight: 300, maxHeight: 620)
                     .layoutPriority(1)
             }
             actionButtons
@@ -253,6 +292,16 @@ struct BulkScanResultsView: View {
     private var immersiveRevealStage: some View {
         ZStack(alignment: .topTrailing) {
             immersivePhotoStage
+                .overlay(alignment: .topLeading) {
+                    Button("Show results now") { skipReveal = true }
+                        .font(.subheadline.bold())
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 46)
+                        .foregroundStyle(.white)
+                        .background(.black.opacity(0.8), in: Capsule())
+                        .padding(.leading, 12)
+                        .safeAreaPadding(.top, 16)
+                }
 
             Button("Close", systemImage: "xmark", action: close)
                 .labelStyle(.iconOnly)
@@ -281,7 +330,7 @@ struct BulkScanResultsView: View {
                     lockedPreviewProgress
                 }
                 lockedPreviewPlaceholderRail
-                if isPreviewOfferVisible {
+                if isPreviewOfferVisible && onboardingPreviewFinished == nil {
                     lockedPreviewOffer
                         .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                 }
@@ -504,8 +553,8 @@ struct BulkScanResultsView: View {
             }
             .foregroundStyle(.white)
             .frame(width: 46, height: 46)
-            .disabled(!revealComplete || selectedCount == 0 || isSaving)
-            .opacity(!revealComplete || selectedCount == 0 ? 0.45 : 1)
+            .disabled(!revealComplete || !itemStates.contains(where: { $0.isSelected && ($0.price ?? 0) > 0 }) || isSaving)
+            .opacity(!revealComplete || !itemStates.contains(where: { $0.isSelected && ($0.price ?? 0) > 0 }) ? 0.45 : 1)
             .accessibilityLabel("Share bulk scan result")
             .accessibilityHint("Creates a shareable value card with the scan photo")
             Button("Close", systemImage: "xmark", action: close)
@@ -678,6 +727,8 @@ struct BulkScanResultsView: View {
             x: min(max(targetRect.midX, hitWidth / 2), containerSize.width - hitWidth / 2),
             y: min(max(targetRect.midY, hitHeight / 2), containerSize.height - hitHeight / 2)
         )
+        .disabled(savedRegionIDs.contains(regionID) || presentation.regionStates[regionID]?.isTerminal != true
+                  || presentation.retryableRegionIDs.contains(regionID))
         .accessibilityLabel(matchTargetLabel(for: regionID))
         .accessibilityHint("Opens possible matches for this figure")
         .accessibilityIdentifier("bulkMatch.region.\(regionID)")
@@ -717,6 +768,8 @@ struct BulkScanResultsView: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(Color(white: 0.28))
                 BrickValCurrencyText(selectedTotal)
+                    .contentTransition(.numericText(value: selectedTotal))
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: selectedTotal)
                     .font(.title3.bold())
                     .foregroundStyle(Color(red: 0, green: 0.38, blue: 0.02))
                     .monospacedDigit()
@@ -724,8 +777,14 @@ struct BulkScanResultsView: View {
 
             Spacer(minLength: 8)
 
-            Text("\(identifiedCount) identified")
-                .font(.subheadline.weight(.semibold))
+            VStack(alignment: .trailing, spacing: 2) {
+                Text("\(identifiedCount) identified")
+                    .font(.subheadline.weight(.semibold))
+                if presentation.reviewCount > 0 {
+                    Text("\(presentation.reviewCount) to check")
+                        .font(.caption.weight(.medium))
+                }
+            }
                 .foregroundStyle(Color(white: 0.28))
                 .multilineTextAlignment(.trailing)
                 .lineLimit(nil)
@@ -739,7 +798,14 @@ struct BulkScanResultsView: View {
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("bulkResults.summary")
         .accessibilityLabel("Identified value")
-        .accessibilityValue("\(currency.formattedWithCode(selectedTotal, to: preferences.effectiveCurrency, locale: BrickValLocalization.effectiveLanguage.locale)), \(identifiedCount) identified")
+        .accessibilityValue(summaryValue)
+    }
+
+    private var summaryValue: Text {
+        let amount = currency.formattedWithCode(selectedTotal, to: preferences.effectiveCurrency, locale: BrickValLocalization.effectiveLanguage.locale)
+        let summary = Text("\(amount), \(identifiedCount) identified")
+        guard presentation.reviewCount > 0 else { return summary }
+        return summary + Text(verbatim: ", ") + Text("\(presentation.reviewCount) to check")
     }
 
     private var resultCarousel: some View {
@@ -748,10 +814,37 @@ struct BulkScanResultsView: View {
                 LazyHStack(spacing: 8) {
                     ForEach($itemStates) { $state in
                         resultCard($state)
+                            .disabled(isSaving || savedRegionIDs.contains(state.id))
                             .id(state.id)
                     }
-                    .padding(.horizontal, 12)
+                    ForEach(presentation.regions, id: \.regionId) { region in
+                        if case .unresolved(let candidates) = presentation.regionStates[region.regionId],
+                           !presentation.retryableRegionIDs.contains(region.regionId) {
+                            Button { openMatch(for: region.regionId) } label: {
+                                VStack(spacing: 6) {
+                                    if let photo = capturedImage {
+                                        BulkFigureCrop(photo: photo, box: region.boundingBox)
+                                            .frame(width: 56, height: 60)
+                                    }
+                                    Label(candidates.isEmpty ? "Figure not identified" : "Check this match",
+                                          systemImage: "questionmark.circle.fill")
+                                        .font(.caption.bold())
+                                        .multilineTextAlignment(.center)
+                                        .foregroundStyle(.orange)
+                                }
+                                .padding(8)
+                                .frame(width: 148)
+                                .frame(minHeight: 100)
+                                .background(.black.opacity(0.82), in: .rect(cornerRadius: 12))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isSaving)
+                            .accessibilityHint(matchTargetLabel(for: region.regionId))
+                            .id(region.regionId)
+                        }
+                    }
                 }
+                .padding(.horizontal, 12)
             }
             .scrollIndicators(.hidden)
             .frame(height: dynamicTypeSize.isAccessibilitySize ? 350 : 124)
@@ -825,7 +918,7 @@ struct BulkScanResultsView: View {
 
                         Group {
                             if let price = price(for: item) {
-                                BrickValCurrencyText(price, showsCurrencyCode: false)
+                                BrickValCurrencyText(price)
                             } else {
                                 Text("Price unavailable")
                             }
@@ -847,7 +940,13 @@ struct BulkScanResultsView: View {
                 .accessibilityValue("\(sourceTitle). \(sourceDetail)")
                 .accessibilityHint("Shows possible matches for this figure")
 
-                conditionControl(state: state, selection: condition)
+                if savedRegionIDs.contains(item.id) {
+                    Label("Saved", systemImage: "checkmark.circle.fill")
+                        .font(.caption.bold())
+                        .foregroundStyle(accent)
+                } else {
+                    conditionControl(state: state, selection: condition)
+                }
             }
             .foregroundStyle(.white)
         }
@@ -935,11 +1034,22 @@ struct BulkScanResultsView: View {
     }
 
     private var actionButtons: some View {
-        Button(action: saveSelected) {
-            Label(
-                isSaving ? "Adding…" : "Add \(selectedCount) to Collection",
-                systemImage: isSaving ? "hourglass" : "plus.circle.fill"
-            )
+        let canFinish = revealComplete && selectedCount == 0
+        return Button {
+            if canFinish { close() } else { saveSelected() }
+        } label: {
+            Group {
+                if canFinish {
+                    Label("Done", systemImage: "checkmark")
+                } else if selectedCount == 0 && !presentation.isTerminal {
+                    ProgressView().tint(.black).accessibilityLabel("Bulk scan")
+                } else {
+                    Label(
+                        isSaving ? "Adding…" : "Add \(selectedCount) to Collection",
+                        systemImage: isSaving ? "hourglass" : "plus.circle.fill"
+                    )
+                }
+            }
             .font(.headline)
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
@@ -950,12 +1060,12 @@ struct BulkScanResultsView: View {
             .foregroundStyle(.black)
         }
         .buttonStyle(.plain)
-        .disabled(!revealComplete || selectedCount == 0 || isSaving)
-        .opacity(!revealComplete || selectedCount == 0 ? 0.45 : 1)
+        .disabled(!reviewInteractionReady || (!canFinish && selectedCount == 0) || isSaving)
+        .opacity(!canFinish && selectedCount == 0 ? 0.55 : 1)
     }
 
     private var revealComplete: Bool {
-        revealSession.isComplete && presentation.isTerminal
+        reviewInteractionReady && presentation.isTerminal
     }
 
     private var isImmersiveReveal: Bool {
@@ -1032,14 +1142,17 @@ struct BulkScanResultsView: View {
     }
 
     private var completedPriceCallouts: [BulkFocusCallout] {
-        revealSession.entries.compactMap { entry in
-            guard entry.isResolved, let box = entry.boundingBox else { return nil }
-            let price = entry.value(for: revealSession.condition)
+        // The sweep is a snapshot. New results, corrections and condition edits
+        // must all be reflected in the same prices used by the subtotal.
+        let states = Dictionary(uniqueKeysWithValues: itemStates.map { ($0.id, $0) })
+        return revealSession.entries.compactMap { entry in
+            guard let state = states[entry.id], let box = entry.boundingBox else { return nil }
+            let price = state.price
             let visibleText = price.map {
-                currency.formatted($0, to: preferences.effectiveCurrency, locale: BrickValLocalization.effectiveLanguage.locale)
-            } ?? BrickValLocalization.localized("Price unavailable")
-            let spokenText = price.map {
                 currency.formattedWithCode($0, to: preferences.effectiveCurrency, locale: BrickValLocalization.effectiveLanguage.locale)
+            } ?? BrickValLocalization.localized("Price unavailable")
+            let spokenText = price.map { _ in
+                visibleText + ", " + MarketPriceSourceCopy.title(for: state.item.result.pricing.source(for: state.condition))
             }
             return BulkFocusCallout(
                 id: entry.id,
@@ -1081,6 +1194,14 @@ struct BulkScanResultsView: View {
     }
 
     private func runRevealProgressively() async {
+        if presentation.accessMode == .real && (skipReveal || reduceMotion ||
+            (presentation.sessionToken != nil && presentation.terminalCount > 0)) {
+            syncPresentation()
+            presentationPhase = .completedReview
+            revealStage = .completed
+            reviewInteractionReady = true
+            return
+        }
         revealSession.reset()
         syncPresentation()
         reviewInteractionReady = false
@@ -1175,6 +1296,11 @@ struct BulkScanResultsView: View {
                     PostHogEvent.bulkPreviewCompleted,
                     properties: ["detected_count": presentation.regions.count]
                 )
+                if let onboardingPreviewFinished {
+                    try await Task.sleep(for: .milliseconds(750))
+                    try Task.checkCancellation()
+                    onboardingPreviewFinished()
+                }
                 return
             }
 
@@ -1282,8 +1408,12 @@ struct BulkScanResultsView: View {
         let knownIDs = Set(itemStates.map(\.id))
         for item in presentation.resolvedItems where !knownIDs.contains(item.id) {
             itemStates.append(BulkScanItemState(item: item))
+            if presentation.sessionToken != nil && presentation.accessMode == .real {
+                store.playBulkResultSound()
+            }
         }
         unresolvedRegions = presentation.unresolvedRegions
+        guard (!reviewInteractionReady && !skipReveal) || presentation.accessMode == .lockedPreview else { return }
 
         for region in presentation.regions {
             switch presentation.regionStates[region.regionId] {
@@ -1325,8 +1455,8 @@ struct BulkScanResultsView: View {
         let cropBox = BulkShareCropper.cropBox(for: entries.compactMap(\.boundingBox))
         let photo = BulkShareCropper.crop(capturedImage, to: cropBox) ?? capturedImage
         let selectedSources = itemStates
-            .filter(\.isSelected)
-            .map { $0.item.result.pricing.dataSource }
+            .filter { $0.isSelected && ($0.price ?? 0) > 0 }
+            .map { $0.item.result.pricing.source(for: $0.condition) }
         let sharedSource: String? = {
             guard let first = selectedSources.first,
                   first != nil,
@@ -1353,7 +1483,10 @@ struct BulkScanResultsView: View {
         itemStates.first { $0.id == item.id }?.price
     }
 
-    private var selectedCount: Int { itemStates.filter(\.isSelected).count }
+    private var unsavedSelection: [BulkScanItemState] {
+        itemStates.filter { $0.isSelected && !savedRegionIDs.contains($0.id) }
+    }
+    private var selectedCount: Int { unsavedSelection.count }
     private var identifiedCount: Int { itemStates.count }
 
     private var shareConditionTitle: String {
@@ -1369,14 +1502,17 @@ struct BulkScanResultsView: View {
     }
 
     private func saveSelected() {
-        let collectionItems = itemStates.filter(\.isSelected).map { state in
+        let selection = unsavedSelection
+        guard !isSaving, !selection.isEmpty else { return }
+        let closeAfterSave = presentation.isTerminal && unresolvedRegions.isEmpty
+        isSaving = true
+        let collectionItems = selection.map { state in
             state.item.result.collectionItem(
                 quantity: 1,
                 condition: state.condition
             )
         }
         Task {
-            isSaving = true
             defer { isSaving = false }
             do {
                 try await collection.add(
@@ -1385,15 +1521,22 @@ struct BulkScanResultsView: View {
                     freeLimit: monetization.collectionLimit
                 )
                 if !collectionItems.isEmpty { notifications.recordMeaningfulActivity("collection_save", hasCollection: true) }
-                store.completeBulkSave(count: collectionItems.count)
-                coordinator?.analytics.capture(
-                    PostHogEvent.itemsAddedToCollection,
-                    properties: [
-                        "item_count": collectionItems.count,
-                        "scan_type": ScanIntent.bulk.rawValue,
-                    ]
-                )
-                dismiss()
+                presentation.markSaved(selection.map(\.id))
+                store.recordBulkProgress("save_succeeded", presentation: presentation)
+                if !preferences.hasRequestedReview {
+                    preferences.hasRequestedReview = true
+                    requestReview()
+                }
+                var properties: [String: Any] = [
+                    "item_count": collectionItems.count,
+                    "scan_type": ScanIntent.bulk.rawValue,
+                ]
+                if let attempt = store.scanAttemptID { properties["scan_attempt_id"] = attempt }
+                coordinator?.analytics.capture(PostHogEvent.itemsAddedToCollection, properties: properties)
+                if closeAfterSave {
+                    store.completeBulkSave(count: collectionItems.count)
+                    dismiss()
+                }
             } catch is CollectionStoreError {
                 let presented = coordinator?.presentProFeature(
                     placement: .collectionLimitReached,
@@ -1415,7 +1558,6 @@ struct BulkScanResultsView: View {
 
     private func close() {
         correctionRequestID += 1
-        store.reset()
         dismiss()
     }
 
@@ -1444,7 +1586,7 @@ struct BulkScanResultsView: View {
 
     private func openMatch(for regionID: String) {
         guard presentationPhase == .completedReview,
-              reviewInteractionReady,
+              reviewInteractionReady, !isSaving, !savedRegionIDs.contains(regionID),
               let region = presentation.regions.first(where: { $0.regionId == regionID })
         else { return }
 
@@ -1472,6 +1614,7 @@ struct BulkScanResultsView: View {
             target = nil
         }
         guard let target else { return }
+        store.recordBulkProgress("review_opened", presentation: presentation)
         coordinator?.analytics.capture(
             PostHogEvent.bulkResultSelected,
             properties: [
@@ -1519,6 +1662,7 @@ struct BulkScanResultsView: View {
             Self.correctionLogger.info("bulk_match_retry outcome=expired")
             return []
         } catch {
+            retriedRegionIDs.remove(regionID)
             errorMessage = BrickValLocalization.localized("Couldn’t check this figure. Check your connection and try again.")
             Self.correctionLogger.info("bulk_match_retry outcome=unavailable")
             return []
@@ -1584,6 +1728,23 @@ private struct BulkMatchTarget: Identifiable {
     var id: String { regionID }
 }
 
+private struct BulkFigureCrop: View {
+    let photo: UIImage
+    let box: NormalizedBoundingBox
+
+    var body: some View {
+        if let source = photo.cgImage,
+           let rect = FocusedScanCropPlanner.cropRect(
+               for: box, imageSize: CGSize(width: source.width, height: source.height), contextRatio: 0.08
+           ), let crop = source.cropping(to: rect) {
+            Image(decorative: crop, scale: 1)
+                .resizable()
+                .scaledToFit()
+                .clipShape(.rect(cornerRadius: 8))
+        }
+    }
+}
+
 private struct BulkMatchCorrectionSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1591,6 +1752,8 @@ private struct BulkMatchCorrectionSheet: View {
     @Environment(CurrencyStore.self) private var currency
 
     let target: BulkMatchTarget
+    let photo: UIImage?
+    let store: ScanStore
     let accent: Color
     let onRetry: @MainActor () async -> [BulkScanReviewCandidate]
     let onSelect: (BulkScanReviewCandidate) -> Void
@@ -1599,15 +1762,21 @@ private struct BulkMatchCorrectionSheet: View {
     @State private var candidates: [BulkScanReviewCandidate]
     @State private var isRetrying = false
     @State private var retryFinished = false
+    @State private var pricingAlternatives = false
+    @State private var pricingError = false
 
     init(
         target: BulkMatchTarget,
+        photo: UIImage?,
+        store: ScanStore,
         accent: Color,
         onRetry: @escaping @MainActor () async -> [BulkScanReviewCandidate],
         onSelect: @escaping (BulkScanReviewCandidate) -> Void,
         onNoneMatch: @escaping () -> Void
     ) {
         self.target = target
+        self.photo = photo
+        self.store = store
         self.accent = accent
         self.onRetry = onRetry
         self.onSelect = onSelect
@@ -1635,6 +1804,18 @@ private struct BulkMatchCorrectionSheet: View {
                         .foregroundStyle(.secondary)
                     }
 
+                    if let photo {
+                        BulkFigureCrop(photo: photo, box: target.box)
+                            .frame(maxWidth: .infinity, maxHeight: 132)
+                    }
+
+                    if pricingAlternatives {
+                        ProgressView("Checking…")
+                    } else if pricingError {
+                        Text("Some match details could not be loaded. You can still choose a match.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                     if candidates.isEmpty {
                         emptyMatchContent
                     } else {
@@ -1666,9 +1847,27 @@ private struct BulkMatchCorrectionSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .accessibilityIdentifier("bulkMatch.sheet")
+        .task(id: target.regionID) {
+            let missing = candidates.filter { $0.result.pricingResolution == .identityOnly }
+            guard !missing.isEmpty else { return }
+            pricingAlternatives = true
+            defer { pricingAlternatives = false }
+            do {
+                let loaded = try await store.loadReviewCandidates(missing.map {
+                    ScanReviewCandidate(identifier: $0.identifier, score: $0.score, result: nil)
+                })
+                guard !Task.isCancelled else { return }
+                candidates = candidates.map { candidate in
+                    guard let result = loaded.first(where: { $0.id == candidate.id })?.result else { return candidate }
+                    return BulkScanReviewCandidate(identifier: candidate.identifier, score: candidate.score, result: result)
+                }
+            } catch {
+                if !Task.isCancelled { pricingError = true }
+            }
+        }
     }
 
     private var emptyMatchContent: some View {
@@ -1740,7 +1939,7 @@ private struct BulkMatchCorrectionSheet: View {
                         .font(.caption.bold().monospacedDigit())
                         .foregroundStyle(.secondary)
                     if let price = candidate.result.pricing.preferredUsedValue {
-                        BrickValCurrencyText(price, showsCurrencyCode: false)
+                        BrickValCurrencyText(price)
                             .font(.caption.bold().monospacedDigit())
                             .foregroundStyle(accent)
                     } else {
@@ -1770,6 +1969,7 @@ private struct BulkMatchCorrectionSheet: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Use \(candidate.result.name), \(candidate.result.identifier)")
         .accessibilityHint("Replaces the current figure match")
+        .disabled(pricingAlternatives && candidate.result.pricingResolution == .identityOnly)
     }
 }
 

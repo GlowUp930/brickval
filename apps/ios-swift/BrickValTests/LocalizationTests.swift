@@ -69,7 +69,7 @@ struct LocalizationTests {
             serverMessage: "internal provider details"
         )
 
-        #expect(error.errorDescription == "We don't have data for this set number. Double-check the number and try again.")
+        #expect(error.errorDescription == BrickValLocalization.localized("We don't have data for this set number. Double-check the number and try again."))
         #expect(error.errorDescription?.contains("internal provider") == false)
     }
 
@@ -146,10 +146,10 @@ struct LocalizationTests {
     }
 
     @Test func marketPriceSourceCopyDistinguishesSalesFromListings() {
-        #expect(MarketPriceSourceCopy.title(for: "sold") == "Average sold price")
-        #expect(MarketPriceSourceCopy.detail(for: "sold") == "Based on recent completed sales.")
-        #expect(MarketPriceSourceCopy.title(for: "listing") == "Average asking price")
-        #expect(MarketPriceSourceCopy.detail(for: "listing") == "Based on active listings—not completed sales.")
-        #expect(MarketPriceSourceCopy.title(for: nil) == "Average market price")
+        #expect(MarketPriceSourceCopy.title(for: "sold") == BrickValLocalization.localized("Average sold price"))
+        #expect(MarketPriceSourceCopy.detail(for: "sold") == BrickValLocalization.localized("Based on recent completed sales."))
+        #expect(MarketPriceSourceCopy.title(for: "listing") == BrickValLocalization.localized("Average asking price"))
+        #expect(MarketPriceSourceCopy.detail(for: "listing") == BrickValLocalization.localized("Based on active listings—not completed sales."))
+        #expect(MarketPriceSourceCopy.title(for: nil) == BrickValLocalization.localized("Average market price"))
     }
 }

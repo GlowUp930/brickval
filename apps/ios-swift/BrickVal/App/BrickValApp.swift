@@ -8,7 +8,7 @@ struct BrickValApp: App {
     @State private var collectionStore = CollectionStore()
     @State private var preferences = PreferencesStore()
     @State private var entitlements = EntitlementStore()
-    @State private var monetization = MonetizationStore()
+    @State private var monetization: MonetizationStore
     @State private var currency = CurrencyStore()
     @State private var notifications: NotificationCoordinator
     @State private var sdkCoordinator: AppSDKCoordinator
@@ -16,6 +16,7 @@ struct BrickValApp: App {
 
     init() {
         let entitlementStore = EntitlementStore()
+        let monetizationStore = MonetizationStore()
         let notificationCoordinator: NotificationCoordinator
 #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-showRetentionReminderDemo") {
@@ -35,15 +36,19 @@ struct BrickValApp: App {
             ProcessInfo.processInfo.arguments.contains("-showSettingsRootDemo") {
             entitlementStore.update(isPro: true)
         }
+        // With -showHardAccessDemo, opens the paywall the way a finished onboarding scan does.
+        monetizationStore.pendingScanPaywall = ProcessInfo.processInfo.arguments.contains("-openPaywall")
 #endif
         let sdkCoordinator = AppSDKCoordinator(
             entitlementStore: entitlementStore,
-            notificationCoordinator: notificationCoordinator
+            notificationCoordinator: notificationCoordinator,
+            offerCodesEnabled: { monetizationStore.offerCodesEnabled }
         )
         notificationCoordinator.eventHandler = { [weak sdkCoordinator] event, properties in
             sdkCoordinator?.analytics.capture(event, properties: properties)
         }
         _entitlements = State(initialValue: entitlementStore)
+        _monetization = State(initialValue: monetizationStore)
         _notifications = State(initialValue: notificationCoordinator)
         _sdkCoordinator = State(initialValue: sdkCoordinator)
         _productFeedback = State(initialValue: ProductFeedbackStore(api: sdkCoordinator.apiClient))
@@ -101,6 +106,14 @@ struct BrickValApp: App {
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active { Task { await notifications.refreshAuthorizationStatus() } }
                 }
+                .onChange(of: sdkCoordinator.clerk?.user?.id, initial: true) { previous, userID in
+                    guard collectionStore.ownerKey != userID.map(CollectionRepository.key) else { return }
+                    router.collectionPath.removeAll()
+                    router.scanPath.removeAll()
+                    router.settingsPath.removeAll()
+                    if previous != nil { router.selectedTab = .scan }
+                    collectionStore = CollectionStore(repository: CollectionRepository(accountID: userID))
+                }
                 .onChange(of: collectionStore.items.isEmpty) { _, empty in
                     notifications.updateCollectionPresence(!empty)
                 }
@@ -128,7 +141,7 @@ struct BrickValApp: App {
             ProcessInfo.processInfo.arguments.contains("-showOnboardingDemo") ||
             ProcessInfo.processInfo.arguments.contains("-showOnboardingAccountDemo") ||
             ProcessInfo.processInfo.arguments.contains("-showOnboardingDetailsDemo") {
-            return .light
+            return preferences.isShowingDarkOnboarding ? .dark : .light
         }
         return entitlements.isPro ? preferences.theme.colorScheme : ThemePreference.dark.colorScheme
     }

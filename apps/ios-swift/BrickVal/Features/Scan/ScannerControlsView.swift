@@ -10,6 +10,7 @@ struct ScannerControlsView: View {
     let isCameraReady: Bool
     let isImportingPhoto: Bool
     @Binding var bulkPhotoItem: PhotosPickerItem?
+    let chooseSinglePhoto: () -> Void
     let toggleTorch: () -> Void
     let capture: () -> Void
 
@@ -40,9 +41,15 @@ struct ScannerControlsView: View {
                     .accessibilityLabel("Choose bulk scan photo")
                     .accessibilityHint("Upload a photo from your library to scan multiple minifigures")
                 } else {
-                    Color.clear
-                        .frame(width: 48, height: 48)
-                        .accessibilityHidden(true)
+                    Button(action: chooseSinglePhoto) {
+                        Image(systemName: isImportingPhoto ? "hourglass" : "photo.on.rectangle")
+                            .font(.title3.weight(.semibold))
+                            .frame(width: 48, height: 48)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(isBusy || isImportingPhoto)
+                    .accessibilityLabel("Choose from Library")
+                    .accessibilityIdentifier("scanner.singlePhoto")
                 }
                 Spacer()
                 Button(isTorchEnabled ? "Turn torch off" : "Turn torch on", systemImage: isTorchEnabled ? "flashlight.off.fill" : "flashlight.on.fill", action: toggleTorch)

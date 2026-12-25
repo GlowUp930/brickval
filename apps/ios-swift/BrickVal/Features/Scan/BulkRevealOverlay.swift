@@ -175,7 +175,7 @@ struct BulkSweepResultCarousel: View {
     }
 }
 
-private struct BulkValueFlightEffect: GeometryEffect {
+struct BulkValueFlightEffect: GeometryEffect {
     var progress: CGFloat
     let delta: CGSize
     let arcHeight: CGFloat

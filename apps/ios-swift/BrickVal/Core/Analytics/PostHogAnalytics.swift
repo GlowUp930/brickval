@@ -12,6 +12,8 @@ enum PostHogEvent {
     static let signInCompleted = "sign_in_completed"
     static let scanStarted = "scan_started"
     static let scanCompleted = "scan_completed"
+    static let scanMatchConfirmed = "scan_match_confirmed"
+    static let bulkScanProgress = "bulk_scan_progress"
     static let scanFailed = "scan_failed"
     static let scanBlocked = "scan_blocked"
     static let manualLookupStarted = "manual_lookup_started"

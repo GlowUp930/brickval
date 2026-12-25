@@ -115,6 +115,7 @@ struct ManualSetEntryView: View {
         .shadow(color: .black.opacity(0.16), radius: 0, y: 4)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Set number")
+        .accessibilityIdentifier("manualSet.number")
         .accessibilityValue(setNumber.isEmpty ? "Empty" : setNumber)
     }
 

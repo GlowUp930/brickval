@@ -1,7 +1,7 @@
 import Foundation
 
 struct LookupPricing: Codable, Hashable, Sendable {
-    let heroNewAverageUSD: Double?
+    var heroNewAverageUSD: Double?
     let rrpUSD: Double?
     let gainPercent: Double?
     let dataSource: String?

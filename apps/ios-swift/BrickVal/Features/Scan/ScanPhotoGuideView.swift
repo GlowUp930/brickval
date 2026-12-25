@@ -131,7 +131,7 @@ struct ScanPhotoGuideView: View {
                         .padding(8)
                         .accessibilityHidden(true)
                 }
-                .accessibilityLabel("\(title): \(detail)")
+                .accessibilityLabel(Text(verbatim: "\(title): \(detail)"))
         }
     }
 }

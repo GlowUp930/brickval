@@ -4,6 +4,8 @@ import Observation
 @Observable
 @MainActor
 final class MonetizationStore {
+    // One-shot handoff after a local onboarding scan. Never persisted.
+    var pendingScanPaywall = false
     private(set) var policy: MonetizationPolicy
     private(set) var usage: UsageSnapshot
     private(set) var isSignedIn = false

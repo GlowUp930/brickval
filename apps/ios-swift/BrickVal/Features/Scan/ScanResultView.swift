@@ -16,6 +16,8 @@ struct ScanResultView: View {
     @Environment(\.brickValAccent) private var accent
 
     let reset: () -> Void
+    let checkMatch: (() -> Void)?
+    let scanAttemptID: String?
     let retryPricing: (() async throws -> LookupResult)?
 
     @State private var result: LookupResult
@@ -33,9 +35,13 @@ struct ScanResultView: View {
     init(
         result: LookupResult,
         reset: @escaping () -> Void,
-        retryPricing: (() async throws -> LookupResult)? = nil
+        retryPricing: (() async throws -> LookupResult)? = nil,
+        checkMatch: (() -> Void)? = nil,
+        scanAttemptID: String? = nil
     ) {
         self.reset = reset
+        self.checkMatch = checkMatch
+        self.scanAttemptID = scanAttemptID
         self.retryPricing = retryPricing
         _result = State(initialValue: result)
     }
@@ -75,6 +81,13 @@ struct ScanResultView: View {
                 VStack(alignment: .leading, spacing: BrickValStyle.ScanResult.sectionGap) {
                     productImage
                     identity
+                    if let checkMatch, !didSave {
+                        Button("Check this match", systemImage: "rectangle.stack", action: checkMatch)
+                            .font(.subheadline.bold())
+                            .foregroundStyle(accent)
+                            .frame(minHeight: 44)
+                            .disabled(isSaving || isRetryingPricing)
+                    }
                     marketPrices
                     if !result.marketHistory.isEmpty { marketHistory }
                     collectionActions
@@ -408,8 +421,9 @@ struct ScanResultView: View {
     }
 
     private func save(condition: CollectionCondition) {
+        guard !isSaving, !didSave else { return }
+        isSaving = true
         Task {
-            isSaving = true
             defer { isSaving = false }
             do {
                 try await collection.add(
@@ -427,14 +441,13 @@ struct ScanResultView: View {
                     preferences.hasRequestedReview = true
                     requestReview()
                 }
-                coordinator?.analytics.capture(
-                    PostHogEvent.itemAddedToCollection,
-                    properties: [
-                        "item_type": result.itemType.rawValue,
-                        "condition": condition.rawValue,
-                        "quantity": quantity,
-                    ]
-                )
+                var properties: [String: Any] = [
+                    "item_type": result.itemType.rawValue,
+                    "condition": condition.rawValue,
+                    "quantity": quantity,
+                ]
+                if let scanAttemptID { properties["scan_attempt_id"] = scanAttemptID }
+                coordinator?.analytics.capture(PostHogEvent.itemAddedToCollection, properties: properties)
                 Task {
                     try? await Task.sleep(for: .seconds(1.8))
                     await MainActor.run {

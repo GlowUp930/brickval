@@ -55,6 +55,124 @@ struct CollectionStoreTests {
         #expect(restarted.items.first?.quantity == 2)
     }
 
+    @Test func firstAccountMayDeclineAndSecondMayClaimWithoutMixingItems() async throws {
+        let url = temporaryURL()
+        let directory = url.deletingLastPathComponent()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let previous = CollectionRepository(fileURL: url)
+        try await previous.replace(with: [fixture(quantity: 2)])
+        try await previous.replace(with: [fixture(quantity: 4)])
+        let firstRepo = CollectionRepository(fileURL: url, accountID: "first-collector")
+        let first = CollectionStore(repository: firstRepo)
+        await first.load()
+        #expect(first.needsOwnershipChoice && first.items.isEmpty)
+        await #expect(throws: (any Error).self) { try await first.add(fixture(quantity: 3), isPro: true) }
+        await first.chooseOwnership(importExisting: false)
+        try await first.clear()
+        await first.load()
+        #expect(!first.needsOwnershipChoice && first.items.isEmpty)
+        try await first.add(fixture(quantity: 1, number: "99"), isPro: true)
+        #expect(try await previous.load().first?.quantity == 4)
+        let secondRepo = CollectionRepository(fileURL: url, accountID: "second-collector")
+        let second = CollectionStore(repository: secondRepo)
+        await second.load()
+        #expect(second.needsOwnershipChoice && second.items.isEmpty)
+        await second.chooseOwnership(importExisting: true)
+        #expect(!second.needsOwnershipChoice && second.totalQuantity == 4)
+        #expect(try await previous.load().isEmpty)
+        let files = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        #expect(files.contains("collection.json." + CollectionRepository.key("second-collector") + ".backup"))
+        #expect(!files.contains { $0.contains("collector") })
+        let third = CollectionStore(repository: CollectionRepository(fileURL: url, accountID: "third-collector"))
+        await third.load()
+        #expect(third.items.isEmpty && !third.needsOwnershipChoice)
+        try await second.clearForAccountDeletion()
+        await #expect(throws: (any Error).self) { try await second.add(fixture(quantity: 1), isPro: true) }
+        #expect(try await secondRepo.load().isEmpty)
+        #expect(try await firstRepo.load().map(\.setNumber) == ["99"])
+    }
+
+    @Test func incompleteClaimResumesForOnlyItsOriginalAccount() async throws {
+        let url = temporaryURL()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let unassigned = CollectionRepository(fileURL: url)
+        try await unassigned.replace(with: [fixture(quantity: 2)])
+        try await unassigned.replace(with: [fixture(quantity: 4)])
+        let target = url.appendingPathExtension(CollectionRepository.key("claimant"))
+        try FileManager.default.moveItem(at: url, to: target.appendingPathExtension("importing"))
+        let other = CollectionRepository(fileURL: url, accountID: "another-account")
+        #expect(try await other.load().isEmpty)
+        #expect(await !other.needsOwnershipChoice())
+        let claimant = CollectionRepository(fileURL: url, accountID: "claimant")
+        #expect(try await claimant.load().first?.quantity == 4)
+        #expect(FileManager.default.fileExists(atPath: target.appendingPathExtension("backup").path))
+        #expect(!FileManager.default.fileExists(atPath: target.appendingPathExtension("importing").path))
+    }
+
+    @Test func losingCachedSalesPreservesOwnershipQuotesAndRecordedValues() async throws {
+        let url = temporaryURL()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let repository = CollectionRepository(fileURL: url)
+        var original = fixture(quantity: 5)
+        original.marketHistory = original.recordedHistory
+        original.marketHistoryFetchedAt = "2026-09-04T01:00:00Z"
+        original.marketHistoryMetadataVersion = CollectionItem.marketHistoryMetadataVersionCurrent
+        original.marketSales = [.init(date: "2026-09-01T01:23:00Z", priceUSD: 21, quantity: 1)]
+        original.alternateMarketSales = [.init(date: "2026-09-02T01:23:00Z", priceUSD: 12, quantity: 2)]
+        try await repository.replace(with: [original])
+        let durable = try JSONDecoder().decode([CollectionItem].self, from: Data(contentsOf: url))
+        #expect(durable[0].marketSales.isEmpty && durable[0].alternateMarketSales.isEmpty)
+        #expect(try await repository.load() == [original])
+        let sidecar = url.appendingPathExtension("history")
+        try Data("malformed".utf8).write(to: sidecar)
+        let restarted = CollectionRepository(fileURL: url)
+        let restored = try await restarted.load()
+        #expect(restored.first?.quantity == 5)
+        #expect(restored.first?.marketValueUSD == 10)
+        #expect(restored.first?.marketHistory == original.marketHistory)
+        #expect(restored.first?.marketSales.isEmpty == true)
+        #expect(restored.first?.marketHistoryFetchedAt == nil)
+        try await restarted.removeAll()
+        #expect(!FileManager.default.fileExists(atPath: sidecar.path))
+    }
+
+    @Test func signedOutLaunchFinishesOnlyTheDeletedAccountsCleanup() async throws {
+        let suite = "cleanup-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        let url = temporaryURL()
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+        }
+        let unassigned = CollectionRepository(fileURL: url)
+        let kept = CollectionRepository(fileURL: url, accountID: "kept")
+        let deleted = CollectionRepository(fileURL: url, accountID: "deleted")
+        try await unassigned.replace(with: [fixture(quantity: 7)])
+        try await kept.replace(with: [fixture(quantity: 5)])
+        try await deleted.replace(with: [fixture(quantity: 2)])
+        let key = "collection.accountDeletionCleanupPending." + CollectionRepository.key("deleted")
+        defaults.set(true, forKey: key)
+        let signedOut = CollectionStore(repository: unassigned, defaults: defaults)
+        await signedOut.loadIfNeeded(cleanupOnly: true)
+        #expect(signedOut.items.isEmpty && !defaults.bool(forKey: key))
+        #expect(try await deleted.load().isEmpty)
+        #expect(try await kept.load().first?.quantity == 5)
+        #expect(try await unassigned.load().first?.quantity == 7)
+    }
+
+    @Test func removeAllCopiesCoversBothConditionsAndKeepsOtherProducts() async throws {
+        let url = temporaryURL()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let repository = CollectionRepository(fileURL: url)
+        let store = CollectionStore(repository: repository)
+        let new = fixture(quantity: 2)
+        let other = fixture(quantity: 3, number: "other")
+        try await store.add([new, fixture(quantity: 1, condition: .used), other], isPro: true)
+        try await store.remove(new)
+        #expect(store.totalQuantity == 3)
+        #expect(try await repository.load().map(\.setNumber) == ["other"])
+    }
+
     @Test func accountDeletionCleanupResumesAfterRestart() async throws {
         let suite = "deletion-" + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
@@ -209,17 +327,18 @@ struct CollectionStoreTests {
             marketValueUSD: 120,
             quantity: 2,
             marketHistory: [
-                historyPoint(daysAgo: 28, value: 82),
-                historyPoint(daysAgo: 21, value: 96),
-                historyPoint(daysAgo: 14, value: 108),
-                historyPoint(daysAgo: 0, value: 120),
+                MarketHistoryPoint(date: "2026-08-11", priceUSD: 82, source: nil),
+                MarketHistoryPoint(date: "2026-08-18", priceUSD: 96, source: nil),
+                MarketHistoryPoint(date: "2026-08-25", priceUSD: 108, source: nil),
+                MarketHistoryPoint(date: "2026-09-08", priceUSD: 120, source: nil),
             ]
         )
         item.marketSales = item.marketHistory.map {
             CollectionMarketSale(date: $0.date + "T00:00:00Z", priceUSD: $0.priceUSD, quantity: 1)
         }
 
-        let points = PortfolioHistoryBuilder.build(items: [item], horizon: .month)
+        // A local "today" date can be tomorrow in UTC near midnight in Melbourne.
+        let points = PortfolioHistoryBuilder.marketHistory(items: [item], horizon: .month, now: CollectionHistoryDemo.referenceDate).points
         let values = points.map(\.value)
 
         #expect(values.count > 1)
@@ -268,6 +387,7 @@ struct CollectionStoreTests {
         try original.write(to: url)
         let store = CollectionStore(repository: CollectionRepository(fileURL: url))
         await store.load()
+        #expect(store.loadError != nil)
         await #expect(throws: (any Error).self) { try await store.add(fixture(quantity: 1), isPro: true) }
         #expect(try Data(contentsOf: url) == original)
         #expect(store.items.isEmpty)
@@ -343,12 +463,4 @@ struct CollectionStoreTests {
         URL.temporaryDirectory.appending(path: UUID().uuidString).appending(path: "collection.json")
     }
 
-    private func historyPoint(daysAgo: Int, value: Double) -> MarketHistoryPoint {
-        let date = Calendar(identifier: .gregorian).date(byAdding: .day, value: -daysAgo, to: .now) ?? .now
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd"
-        return MarketHistoryPoint(date: formatter.string(from: date), priceUSD: value, source: nil)
-    }
 }

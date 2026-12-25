@@ -11,10 +11,10 @@ struct CollectionItem: Codable, Hashable, Identifiable, Sendable {
     let yearReleased: Int?
     let isObsolete: Bool?
     let imageURL: URL?
-    let marketValueUSD: Double?
+    var marketValueUSD: Double?
     let rrpUSD: Double?
     let gainPercent: Double?
-    let dataSource: String?
+    var dataSource: String?
     var quantity: Int
     let condition: CollectionCondition
     let colorID: Int?
@@ -23,6 +23,7 @@ struct CollectionItem: Codable, Hashable, Identifiable, Sendable {
     let marketRows: [MarketRow]
     let addedAt: String
     var pricingSnapshot: LookupPricing? = nil
+    var valuationUpdatedAt: String? = nil
     var alternateMarketSales: [CollectionMarketSale] = []
     var marketSales: [CollectionMarketSale] = []
     var marketHistoryFetchedAt: String? = nil
@@ -41,7 +42,7 @@ struct CollectionItem: Codable, Hashable, Identifiable, Sendable {
 
     var recordedHistory: [MarketHistoryPoint] {
         guard let price = marketValueUSD, price.isFinite, price > 0,
-              !marketHistory.contains(where: { $0.date == addedAt }) else { return marketHistory }
+              valuationUpdatedAt == nil, !marketHistory.contains(where: { $0.date == addedAt }) else { return marketHistory }
         return marketHistory + [MarketHistoryPoint(date: addedAt, priceUSD: price, source: dataSource)]
     }
 
@@ -110,6 +111,7 @@ struct CollectionItem: Codable, Hashable, Identifiable, Sendable {
         marketRows = try container.decodeIfPresent([MarketRow].self, forKey: .marketRows) ?? []
         addedAt = try container.decodeIfPresent(String.self, forKey: .addedAt)
             ?? ISO8601DateFormatter().string(from: .now)
+        valuationUpdatedAt = try container.decodeIfPresent(String.self, forKey: .valuationUpdatedAt)
         pricingSnapshot = try container.decodeIfPresent(LookupPricing.self, forKey: .pricingSnapshot)
         alternateMarketSales = try container.decodeIfPresent([CollectionMarketSale].self, forKey: .alternateMarketSales) ?? []
         marketSales = try container.decodeIfPresent([CollectionMarketSale].self, forKey: .marketSales) ?? []
@@ -137,6 +139,7 @@ struct CollectionItem: Codable, Hashable, Identifiable, Sendable {
         case marketHistory = "market_history"
         case marketRows = "market_rows"
         case addedAt = "added_at"
+        case valuationUpdatedAt = "valuation_updated_at"
         case pricingSnapshot = "pricing_snapshot"
         case alternateMarketSales = "alternate_market_sales"
         case marketSales = "market_sales"

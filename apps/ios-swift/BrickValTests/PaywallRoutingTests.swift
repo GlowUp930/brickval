@@ -17,6 +17,81 @@ struct PaywallRoutingTests {
         #expect(coordinator.showsSubscriptionFallback)
     }
 
+    @Test func upgradeOpensTheBuiltInPaywall() async throws {
+        let harness = PaywallHarness()
+
+        #expect(harness.coordinator.presentUpgrade(placement: .subscriptionUpgrade))
+
+        let paywall = try #require(harness.coordinator.paywall)
+        #expect(harness.presenter.presented.map(\.id) == [paywall.id])
+        #expect(paywall.placement == .onboardingHardAccess)
+        #expect(harness.coordinator.showsSubscriptionFallback == false)
+    }
+
+    @Test func aSecondRequestDoesNotStackAnotherPaywall() {
+        let harness = PaywallHarness()
+        harness.coordinator.presentUpgrade(placement: .subscriptionUpgrade)
+        harness.coordinator.presentUpgrade(placement: .subscriptionUpgrade)
+        #expect(harness.presenter.presented.count == 1)
+    }
+
+    @Test func closingThePaywallRunsManualDismissalButNotTheProFeature() async throws {
+        let harness = PaywallHarness()
+        var dismissals = 0
+        harness.coordinator.presentUpgrade(placement: .subscriptionUpgrade, manualDismissal: { dismissals += 1 })
+        try #require(harness.coordinator.paywall).close()
+        await harness.presenter.waitForDismissal()
+        #expect(harness.coordinator.paywall == nil)
+        #expect(dismissals == 1)
+
+        var unlocked = 0
+        harness.coordinator.presentProFeature(placement: .bulkScanAttempt) { unlocked += 1 }
+        try #require(harness.coordinator.paywall).close()
+        await harness.presenter.waitForDismissal()
+        #expect(harness.coordinator.paywall == nil)
+        #expect(unlocked == 0)
+    }
+
+    @Test func buyingFromAProFeatureClosesThePaywallThenRunsTheFeature() async throws {
+        let harness = PaywallHarness()
+        var paywallOpenWhenUnlocked: Bool?
+        harness.coordinator.presentProFeature(placement: .bulkScanAttempt) {
+            paywallOpenWhenUnlocked = harness.presenter.isPresenting
+        }
+        let paywall = try #require(harness.coordinator.paywall)
+        #expect(paywall.placement == .bulkScanAttempt)
+        await paywall.load()
+        await paywall.purchase()
+        await harness.presenter.waitForDismissal()
+
+        #expect(paywallOpenWhenUnlocked == false)
+    }
+
+    @Test func redeemingACodeClosesThePaywallBeforeApplesSheetOpens() async throws {
+        let harness = PaywallHarness()
+        harness.presenter.holdsDismissal = true
+        harness.coordinator.presentUpgrade(placement: .subscriptionUpgrade)
+
+        try #require(harness.coordinator.paywall).redeem()
+        await Task.yield()
+        #expect(harness.coordinator.offerCodeRedemptionState == .preparing)
+
+        harness.presenter.finishDismissal()
+        await harness.presenter.waitForDismissal()
+        #expect(harness.coordinator.paywall == nil)
+        #expect(harness.coordinator.offerCodeRedemptionState == .presenting)
+    }
+
+    @Test func aPaywallThatCannotBeShownExplainsWhy() {
+        let harness = PaywallHarness()
+        harness.presenter.canPresent = false
+
+        harness.coordinator.presentUpgrade(placement: .subscriptionUpgrade)
+
+        #expect(harness.coordinator.paywall == nil)
+        #expect(harness.coordinator.paywallPresentationError == BrickValLocalization.localized("We couldn't load the upgrade options. Please try again."))
+    }
+
     @Test func superwallPromoActionStartsOfferCodeRedemption() async {
         let coordinator = AppSDKCoordinator(
             entitlementStore: EntitlementStore(defaults: testDefaults()),
@@ -49,7 +124,7 @@ struct PaywallRoutingTests {
         )
 
         #expect(failure.category == .notAllowed)
-        #expect(failure.errorDescription == "Apple couldn't authorize this purchase on this device or account. Check your App Store or Screen Time purchase settings, then try again.")
+        #expect(failure.errorDescription == BrickValLocalization.localized("Apple couldn't authorize this purchase on this device or account. Check your App Store or Screen Time purchase settings, then try again."))
         #expect(failure.errorDescription != "The device or user is not allowed to make the purchase.")
     }
 
@@ -75,7 +150,7 @@ struct PaywallRoutingTests {
         #expect(failure.revenueCatCode == RevenueCat.ErrorCode.purchaseNotAllowedError.rawValue)
         #expect(failure.underlyingDomain == "StoreKit.Product.PurchaseError")
         #expect(failure.underlyingCode == 2)
-        #expect(failure.errorDescription == "Apple couldn't authorize this purchase on this device or account. Check your App Store or Screen Time purchase settings, then try again.")
+        #expect(failure.errorDescription == BrickValLocalization.localized("Apple couldn't authorize this purchase on this device or account. Check your App Store or Screen Time purchase settings, then try again."))
     }
 
     @Test func clientInvalidPurchaseFailureIsClassifiedAsConfiguration() {
@@ -87,7 +162,7 @@ struct PaywallRoutingTests {
         )
 
         #expect(failure.category == .configuration)
-        #expect(failure.errorDescription == "This subscription is temporarily unavailable. Please try again later.")
+        #expect(failure.errorDescription == BrickValLocalization.localized("This subscription is temporarily unavailable. Please try again later."))
     }
 
     @Test func purchaseFailureCategoriesPreserveRetryGuidance() {
@@ -105,9 +180,9 @@ struct PaywallRoutingTests {
         )
 
         #expect(productUnavailable.category == .productUnavailable)
-        #expect(productUnavailable.errorDescription == "This subscription is temporarily unavailable. Please try again later.")
+        #expect(productUnavailable.errorDescription == BrickValLocalization.localized("This subscription is temporarily unavailable. Please try again later."))
         #expect(network.category == .network)
-        #expect(network.errorDescription == "We couldn't connect to the App Store. Check your connection and try again.")
+        #expect(network.errorDescription == BrickValLocalization.localized("We couldn't connect to the App Store. Check your connection and try again."))
     }
 
     @Test func revenueCatPurchaseErrorPreservesStoreKitDiagnostics() {
@@ -172,7 +247,7 @@ struct PaywallRoutingTests {
         )
 
         #expect(failure.category == .notAllowed)
-        #expect(failure.errorDescription?.contains("device or account") == true)
+        #expect(failure.errorDescription == BrickValLocalization.localized("Apple couldn't authorize this purchase on this device or account. Check your App Store or Screen Time purchase settings, then try again."))
         #expect(failure.underlyingDomain == SKErrorDomain)
         #expect(failure.underlyingCode == SKError.Code.paymentNotAllowed.rawValue)
     }
@@ -184,7 +259,7 @@ struct PaywallRoutingTests {
         )
 
         #expect(failure.category == .productUnavailable)
-        #expect(failure.errorDescription == "This subscription is temporarily unavailable. Please try again later.")
+        #expect(failure.errorDescription == BrickValLocalization.localized("This subscription is temporarily unavailable. Please try again later."))
     }
 
     @Test func typedRevenueCatErrorsUseTheirStableCodes() {
@@ -219,7 +294,7 @@ struct PaywallRoutingTests {
         )
 
         #expect(failure.category == .network)
-        #expect(failure.errorDescription == "We couldn't connect to the App Store. Check your connection and try again.")
+        #expect(failure.errorDescription == BrickValLocalization.localized("We couldn't connect to the App Store. Check your connection and try again."))
     }
 
     private func testDefaults() -> UserDefaults {
@@ -227,5 +302,55 @@ struct PaywallRoutingTests {
         let defaults = UserDefaults(suiteName: suite)!
         defaults.removePersistentDomain(forName: suite)
         return defaults
+    }
+}
+
+@MainActor
+private final class PaywallHarness {
+    let presenter = FakePaywallPresenter()
+    let coordinator: AppSDKCoordinator
+
+    init() {
+        coordinator = AppSDKCoordinator(
+            entitlementStore: BrickVal.EntitlementStore(defaults: UserDefaults(suiteName: "PaywallHarness.\(UUID().uuidString)")!),
+            purchaseServicesEnabled: false,
+            dismissPresentedPaywall: {},
+            paywallStore: FakePaywallStore(),
+            paywallPresenter: presenter
+        )
+    }
+}
+
+@MainActor
+private final class FakePaywallPresenter: PaywallPresenting {
+    var canPresent = true
+    var holdsDismissal = false
+    private(set) var presented: [PaywallModel] = []
+    private(set) var isPresenting = false
+    private var continuation: CheckedContinuation<Void, Never>?
+
+    func present(_ model: PaywallModel) -> Bool {
+        guard canPresent else { return false }
+        presented.append(model)
+        isPresenting = true
+        return true
+    }
+
+    func dismiss() async {
+        guard isPresenting else { return }
+        if holdsDismissal {
+            await withCheckedContinuation { continuation = $0 }
+        }
+        isPresenting = false
+    }
+
+    func finishDismissal() {
+        continuation?.resume()
+        continuation = nil
+    }
+
+    /// Lets the coordinator's follow-up work run after the paywall has gone.
+    func waitForDismissal() async {
+        for _ in 0..<20 { await Task.yield() }
     }
 }

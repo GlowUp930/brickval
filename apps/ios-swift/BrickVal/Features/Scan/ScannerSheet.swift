@@ -47,6 +47,10 @@ final class BulkScanPresentation: Identifiable {
     let sessionToken: String?
     var recoveryToken: String?
     private(set) var regionStates: [String: BulkRegionProgressState]
+    private(set) var retryableRegionIDs: Set<String> = []
+    private(set) var savedRegionIDs: Set<String> = []
+    private(set) var retryNumber = 0
+    var lastResponseAt: ContinuousClock.Instant?
     private(set) var revision = 0
     var terminalError: String?
 #if DEBUG
@@ -135,6 +139,28 @@ final class BulkScanPresentation: Identifiable {
 
     var successfulCount: Int { resolvedItems.count }
 
+    var reviewCount: Int {
+        regionStates.values.reduce(into: 0) { count, state in
+            if case .unresolved(let candidates) = state, !candidates.isEmpty { count += 1 }
+        }
+    }
+
+    func markSaved(_ ids: [String]) {
+        for id in ids where regionStates[id]?.isTerminal == true {
+            if case .resolved = regionStates[id] { savedRegionIDs.insert(id) }
+        }
+    }
+
+    func retryFailedRegions() {
+        guard isTerminal, sessionToken != nil, !retryableRegionIDs.isEmpty else { return }
+        for id in retryableRegionIDs { regionStates[id] = .pending }
+        retryableRegionIDs.removeAll()
+        terminalError = nil
+        lastResponseAt = nil
+        revision += 1
+        retryNumber += 1
+    }
+
     func markLoading(_ regionID: String) {
         guard regionStates[regionID] != nil else { return }
         regionStates[regionID] = .loading
@@ -142,14 +168,17 @@ final class BulkScanPresentation: Identifiable {
     }
 
     func markResolved(_ item: BulkScanResultItem) {
-        guard regionStates[item.id] != nil else { return }
+        guard regionStates[item.id] != nil, !savedRegionIDs.contains(item.id) else { return }
+        retryableRegionIDs.remove(item.id)
         regionStates[item.id] = .resolved(item)
         revision += 1
     }
 
-    func markUnresolved(_ regionID: String, candidates: [BulkScanReviewCandidate] = []) {
-        guard regionStates[regionID] != nil else { return }
-        regionStates[regionID] = .unresolved(candidates: Array(candidates.prefix(3)))
+    func markUnresolved(_ regionID: String, candidates: [BulkScanReviewCandidate] = [], retryable: Bool = false) {
+        guard regionStates[regionID] != nil, !savedRegionIDs.contains(regionID) else { return }
+        if retryable { retryableRegionIDs.insert(regionID) }
+        else { retryableRegionIDs.remove(regionID) }
+        regionStates[regionID] = .unresolved(candidates: Array(candidates.sorted { $0.score > $1.score }.prefix(3)))
         revision += 1
     }
 

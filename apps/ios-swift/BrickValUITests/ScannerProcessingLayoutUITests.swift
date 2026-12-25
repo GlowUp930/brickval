@@ -96,7 +96,8 @@ final class ScannerProcessingLayoutUITests: XCTestCase {
     func testFirstLaunchShowsOnboardingBeforeHardAccess() {
         let app = XCUIApplication()
         app.launchArguments = [
-            "-brickval_review_requested", "YES",
+            "-has_completed_onboarding", "NO",
+            "-brickval_review_requested", "YES", "-testPersonalLot",
             "-brickval_language_override", "en",
         ]
         app.launch()
@@ -105,21 +106,31 @@ final class ScannerProcessingLayoutUITests: XCTestCase {
         XCTAssertTrue(getStarted.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["Sign in to upgrade"].exists)
         getStarted.tap()
-
-        let next = app.buttons["onboarding.detailContinue"]
-        for step in 0..<5 {
-            if step == 2 {
-                let goal = app.buttons["onboarding.goal.catalog"]
-                XCTAssertTrue(goal.waitForExistence(timeout: 4))
-                goal.tap()
-            }
-            XCTAssertTrue(next.waitForExistence(timeout: 4))
-            XCTAssertTrue(next.isEnabled)
-            next.tap()
+        let guess = app.buttons["lot.guess.2"]
+        XCTAssertTrue(guess.waitForExistence(timeout: 4))
+        func captureLot(_ name: String) {
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = name
+            shot.lifetime = .keepAlways
+            add(shot)
         }
-        let skip = app.buttons["onboarding.account.skip"]
-        XCTAssertTrue(skip.waitForExistence(timeout: 4))
-        skip.tap()
+        XCTAssertEqual(guess.label, "$80+")
+        captureLot("Guess the lot")
+        guess.tap()
+        XCTAssertTrue(app.staticTexts["Scanning your lot"].waitForExistence(timeout: 4))
+        captureLot("Scanning sample")
+        XCTAssertTrue(app.buttons["lot.continue"].waitForExistence(timeout: 13))
+        XCTAssertTrue(app.staticTexts["You got it!"].exists)
+        XCTAssertFalse(app.tabBars.firstMatch.exists)
+        captureLot("Sample results")
+        app.buttons["lot.continue"].tap()
+        XCTAssertTrue(app.buttons["personal.camera"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["personal.library"].exists)
+        XCTAssertFalse(app.tabBars.firstMatch.exists)
+        XCTAssertFalse(app.buttons["personal.pro"].exists)
+        XCTAssertEqual(app.buttons["personal.camera"].label, "Scan")
+        app.buttons["personal.camera"].tap()
+        XCTAssertTrue(app.otherElements["bulkPreview.locked"].waitForExistence(timeout: 20))
 
         let upgrade = app.buttons["Sign in to upgrade"]
         XCTAssertTrue(upgrade.waitForExistence(timeout: 15))
@@ -132,6 +143,7 @@ final class ScannerProcessingLayoutUITests: XCTestCase {
         XCTAssertEqual(replay.label, "Replay app tour")
 
         app.terminate()
+        app.launchArguments.removeFirst(2)
         app.launch()
         XCTAssertTrue(upgrade.waitForExistence(timeout: 15))
         XCTAssertFalse(getStarted.exists)
@@ -141,6 +153,30 @@ final class ScannerProcessingLayoutUITests: XCTestCase {
         XCTAssertTrue(replay.isHittable)
         replay.tap()
         XCTAssertTrue(getStarted.waitForExistence(timeout: 5))
+        getStarted.tap()
+        let next = app.buttons["onboarding.detailContinue"]
+        for _ in 0..<3 {
+            XCTAssertTrue(next.waitForExistence(timeout: 4))
+            next.tap()
+        }
+        XCTAssertTrue(upgrade.waitForExistence(timeout: 5))
+    }
+
+    func testPersonalLotPreviewReachesHardGate() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-has_completed_onboarding", "NO", "-testPersonalLot", "-brickval_language_override", "en"]
+        app.launch()
+        XCTAssertTrue(app.buttons["onboarding.getStarted"].waitForExistence(timeout: 10))
+        app.buttons["onboarding.getStarted"].tap()
+        app.buttons["lot.guess.0"].tap()
+        XCTAssertTrue(app.buttons["lot.continue"].waitForExistence(timeout: 14))
+        app.buttons["lot.continue"].tap()
+        XCTAssertTrue(app.buttons["personal.camera"].waitForExistence(timeout: 5))
+        app.buttons["personal.camera"].tap()
+        XCTAssertTrue(app.otherElements["bulkPreview.locked"].waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["bulkPreview.upgrade"].exists)
+        XCTAssertTrue(app.buttons["Sign in to upgrade"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.tabBars.firstMatch.exists)
     }
 
     func testOnboardingGetStartedRespondsWithoutStartupDelay() {
@@ -152,11 +188,17 @@ final class ScannerProcessingLayoutUITests: XCTestCase {
         XCTAssertTrue(getStarted.waitForExistence(timeout: 4))
         XCTAssertTrue(getStarted.isHittable)
 
+        XCTAssertTrue(app.buttons["onboarding.restore"].exists)
         getStarted.tap()
-        let detailContinue = app.buttons["onboarding.detailContinue"]
-        Thread.sleep(forTimeInterval: 0.25)
-        XCTAssertTrue(detailContinue.exists)
-        XCTAssertTrue(detailContinue.isHittable)
+        XCTAssertTrue(app.buttons["lot.guess.0"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["lot.guess.2"].exists)
+        XCTAssertFalse(app.buttons["lot.skip"].exists)
+        XCTAssertFalse(app.buttons["Scan"].exists)
+        XCTAssertTrue(app.staticTexts["lot.source"].label.contains("BrickLink"))
+        XCTAssertFalse(app.buttons["Sign in to upgrade"].exists)
+        XCTAssertFalse(app.buttons["onboarding.account.skip"].exists)
+        XCTAssertFalse(app.buttons["onboarding.detailContinue"].exists)
+        XCTAssertFalse(app.tabBars.firstMatch.exists)
     }
 
     func testSettingsDoesNotExposeTemporaryOnboardingPreview() {
@@ -164,8 +206,51 @@ final class ScannerProcessingLayoutUITests: XCTestCase {
         app.launchArguments = ["-showSettingsRootDemo", "-brickval_language_override", "en"]
         app.launch()
 
+        let languageRow = app.descendants(matching: .any).matching(identifier: "settings.language").firstMatch
+        XCTAssertTrue(languageRow.waitForExistence(timeout: 5))
         let previewButton = app.buttons["settings.hardPaywallOnboardingPreview"]
         XCTAssertFalse(previewButton.waitForExistence(timeout: 2))
+    }
+
+    func testSavedItemsEnableCollectionExportInProfile() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-showCollectionHistoryDemo", "-showProGatingDemo", "-brickval_language_override", "en",
+                               "-brickval_collection_tips_seen", "YES"]
+        app.launch()
+        let tabs = app.tabBars.firstMatch
+        XCTAssertTrue(tabs.waitForExistence(timeout: 8))
+        tabs.buttons.element(boundBy: 2).tap()
+        let export = app.buttons["profile.exportCollection"]
+        for _ in 0..<6 where !export.isHittable { app.swipeUp() }
+        XCTAssertTrue(export.isHittable)
+        XCTAssertTrue(export.isEnabled)
+        XCTAssertTrue(export.label.contains("JSON"))
+        XCTAssertTrue(export.label.contains("Saved on this device only."))
+    }
+
+    func testItemPageShowsLastSoldOnlyForAConditionWithSales() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-showCollectionHistoryDemo", "-showProGatingDemo", "-brickval_language_override", "en",
+                               "-brickval_collection_tips_seen", "YES"]
+        app.launch()
+        let item = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Tintin Moon Rocket")).firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 15))
+        for _ in 0..<8 where !item.isHittable {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.75))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.35)))
+        }
+        item.tap()
+        let lastSold = app.staticTexts["collectionItem.lastSold"]
+        XCTAssertTrue(lastSold.waitForExistence(timeout: 5))
+        XCTAssertTrue(lastSold.label.hasPrefix("Last sold "))
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Item last sold"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+
+        // The demo has no used sales, so there is no date to show.
+        app.buttons["Used"].tap()
+        XCTAssertTrue(lastSold.waitForNonExistence(timeout: 5))
     }
 
     func testExistingCollectionFetchesRealHistoryAndChangesTimeframe() {
@@ -301,7 +386,7 @@ final class ScannerProcessingLayoutUITests: XCTestCase {
             .firstMatch
         XCTAssertTrue(status.waitForExistence(timeout: 5))
 
-        let predicate = NSPredicate(format: "label CONTAINS %@", "Calculating the average market price")
+        let predicate = NSPredicate(format: "label CONTAINS %@", "Checking identity and current market value.")
         let expectation = XCTNSPredicateExpectation(predicate: predicate, object: status)
         XCTAssertEqual(XCTWaiter().wait(for: [expectation], timeout: 4), .completed)
     }
@@ -324,6 +409,38 @@ final class ScannerProcessingLayoutUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(status.frame.minY, cameraStage.frame.minY)
         XCTAssertLessThanOrEqual(status.frame.maxY, cameraStage.frame.maxY)
         XCTAssertLessThanOrEqual(cameraStage.frame.maxY, app.otherElements["scanner.controls"].frame.minY)
+    }
+
+    func testSingleModeExposesPhotoAndSetEntry() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-showScannerDemo", "-brickval_scan_tips_seen", "YES", "-brickval_language_override", "en"]
+        app.launch()
+        let photo = app.buttons["scanner.singlePhoto"]
+        XCTAssertTrue(photo.waitForExistence(timeout: 6))
+        XCTAssertTrue(photo.isHittable)
+        let entry = app.buttons["scanner.setNumber"]
+        XCTAssertTrue(entry.isHittable)
+        entry.tap()
+        XCTAssertTrue(app.staticTexts["Add LEGO set"].waitForExistence(timeout: 5))
+        let display = app.descendants(matching: .any).matching(identifier: "manualSet.number").firstMatch
+        XCTAssertTrue(display.exists)
+        app.buttons["1"].tap()
+        app.buttons["2"].tap()
+        XCTAssertEqual(display.value as? String, "12")
+    }
+
+    func testBulkRevealCanBeSkippedWithoutLosingPrices() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-showBulkRecoveryDemo", "-brickval_language_override", "en"]
+        app.launch()
+        let skip = app.buttons["Show results now"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 5))
+        skip.tap()
+        let summary = app.descendants(matching: .any).matching(identifier: "bulkResults.summary").firstMatch
+        XCTAssertTrue(summary.waitForExistence(timeout: 3))
+        let tags = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "bulkResults.priceCallout.demo-existing"))
+        XCTAssertEqual(tags.count, 2)
+        XCTAssertTrue(app.buttons["bulkMatch.region.demo-existing"].isHittable)
     }
 
     func testBulkCorrectionUsesDetectedFigureContext() {

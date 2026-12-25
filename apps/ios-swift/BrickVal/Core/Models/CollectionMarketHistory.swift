@@ -60,8 +60,9 @@ struct CollectionHistoryResponse: Decodable, Sendable {
         let fetchedAt: String
         let newError: String?
         let usedError: String?
+        var pricing: LookupPricing? = nil
         enum CodingKeys: String, CodingKey {
-            case identifier
+            case identifier, pricing
             case itemType = "item_type"
             case colorID = "color_id"
             case newSales = "new_sales"

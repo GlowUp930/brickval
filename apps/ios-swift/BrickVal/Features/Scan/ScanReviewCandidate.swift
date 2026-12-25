@@ -44,7 +44,7 @@ struct ScanReviewCandidate: Identifiable, Sendable {
             ScanReviewCandidate(
                 identifier: candidate.identifier,
                 score: candidate.score,
-                result: results[candidate.identifier.lowercased()]
+                result: results[candidate.identifier.lowercased()] ?? candidate.result
             )
         }
     }

@@ -87,6 +87,8 @@ struct LookupResult: Identifiable, Sendable {
             marketHistory: condition == .newSealed ? marketHistory : []
         )
         item.pricingSnapshot = pricing
+        item.marketHistory = item.recordedHistory
+        if item.marketValueUSD != nil { item.valuationUpdatedAt = pricingUpdatedAt }
         return item
     }
 }

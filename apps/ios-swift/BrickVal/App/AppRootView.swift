@@ -12,8 +12,8 @@ struct AppRootView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var migration = LegacyExpoMigration()
     @State private var isReady = false
+    @State private var loadedCollection: ObjectIdentifier?
     @State private var isShowingLaunch = true
-    @State private var launchIsHandingOff = false
     @State private var migrationError: String?
     @State private var retryPurchasePlacement: String?
     @State private var didCaptureAppReady = false
@@ -30,9 +30,11 @@ struct AppRootView: View {
                             minimumBuild: monetization.minimumSupportedBuild,
                             updateURL: monetization.appUpdateURL ?? AppLinks.appStore
                         )
-                    } else if (preferences.hasCompletedOnboarding || isSettingsRootFixture) &&
-                                !preferences.isReplayingOnboarding {
-                        if monetization.accessCohort == .hardTrial && entitlements.isLoading && !entitlements.isPro {
+                    } else if preferences.hasCompletedOnboarding && !preferences.isReplayingOnboarding {
+                        if loadedCollection != ObjectIdentifier(collectionStore) ||
+                            collectionStore.ownerKey != (coordinator?.clerk?.user?.id).map(CollectionRepository.key) {
+                            HardAccessStatusView()
+                        } else if monetization.accessCohort == .hardTrial && entitlements.isLoading && !entitlements.isPro {
                             HardAccessStatusView()
                         } else if monetization.requiresProForApp(isPro: entitlements.isPro) ||
                                     (monetization.policy.requiresSubscription && coordinator?.clerk != nil && coordinator?.clerk?.user == nil) {
@@ -40,8 +42,11 @@ struct AppRootView: View {
                                 preferences.shouldReturnToOnboardingAccount = false
                                 preferences.isReplayingOnboarding = true
                             })
+                        } else if collectionStore.needsOwnershipChoice {
+                            ownershipChoice
                         } else {
                             AppShellView()
+                                .id(ObjectIdentifier(collectionStore))
                         }
                     } else {
                         OnboardingView(
@@ -52,13 +57,13 @@ struct AppRootView: View {
             }
 
             if isShowingLaunch {
-                BrickValLogoLoader(isHandingOff: launchIsHandingOff)
+                BrickValLogoLoader(isHandingOff: false)
                     .transition(.opacity)
                     .allowsHitTesting(false)
                     .zIndex(1)
             }
         }
-        .task {
+        .task(id: ObjectIdentifier(collectionStore)) {
             await prepare()
         }
         .task(id: "\(entitlements.isPro)-\(entitlements.isLoading)") {
@@ -111,6 +116,33 @@ struct AppRootView: View {
         }
     }
 
+    private var ownershipChoice: some View {
+        VStack(spacing: 20) {
+            Image(systemName: "shippingbox")
+                .font(.largeTitle)
+                .accessibilityHidden(true)
+            Text("Use the collection on this device?")
+                .font(.title2.bold())
+            Text("Only import it if it belongs to you. Starting empty leaves it available for another account.")
+                .foregroundStyle(.secondary)
+            if let error = collectionStore.errorMessage {
+                Text(error).foregroundStyle(.red)
+            }
+            Button("Use this collection") {
+                Task { await collectionStore.chooseOwnership(importExisting: true) }
+            }
+            .buttonStyle(.borderedProminent)
+            Button("Start empty") {
+                Task { await collectionStore.chooseOwnership(importExisting: false) }
+            }
+            .buttonStyle(.bordered)
+        }
+        .controlSize(.large)
+        .multilineTextAlignment(.center)
+        .padding(24)
+        .disabled(collectionStore.isLoading)
+    }
+
     private var migrationErrorBinding: Binding<Bool> {
         Binding(
             get: { migrationError != nil },
@@ -126,15 +158,17 @@ struct AppRootView: View {
     }
 
     private func prepare() async {
-        async let minimumLaunchDisplay: Void = holdLaunchAnimation()
-        await collectionStore.load()
-        await migrate()
-        await minimumLaunchDisplay
+        if !isReady { await migrate() }
+        guard !Task.isCancelled else { return }
+        let signedOut = coordinator?.clerk != nil && collectionStore.ownerKey == nil
+        await collectionStore.loadIfNeeded(cleanupOnly: signedOut && monetization.policy.requiresSubscription)
+        guard !Task.isCancelled else { return }
+        loadedCollection = ObjectIdentifier(collectionStore)
         isReady = true
-        guard !didCaptureAppReady else {
-            await completeLaunch()
-            return
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+            isShowingLaunch = false
         }
+        guard !didCaptureAppReady else { return }
         didCaptureAppReady = true
         coordinator?.hangDiagnostics.record(.launch, .ready)
         coordinator?.analytics.capture(
@@ -145,47 +179,12 @@ struct AppRootView: View {
                 "is_replay": preferences.isReplayingOnboarding,
             ]
         )
-        await completeLaunch()
     }
 
     private var launchAnalyticsKind: String {
         if preferences.isReplayingOnboarding { return "onboarding_replay" }
         if preferences.hasCompletedOnboarding { return "returning" }
         return "first_run"
-    }
-
-    private func holdLaunchAnimation() async {
-        guard !reduceMotion else { return }
-        try? await Task.sleep(for: .milliseconds(760))
-    }
-
-    private func completeLaunch() async {
-        guard !reduceMotion, shouldUseScannerHandoff else {
-            withAnimation(.timingCurve(0.25, 1, 0.5, 1, duration: 0.2)) {
-                isShowingLaunch = false
-            }
-            return
-        }
-
-        // Let the camera session begin while it is still concealed by the launch surface.
-        try? await Task.sleep(for: .milliseconds(140))
-        launchIsHandingOff = true
-        try? await Task.sleep(for: .milliseconds(680))
-        isShowingLaunch = false
-    }
-
-    private var shouldUseScannerHandoff: Bool {
-        preferences.hasCompletedOnboarding &&
-            !preferences.isReplayingOnboarding &&
-            router.selectedTab == .scan
-    }
-
-    private var isSettingsRootFixture: Bool {
-#if DEBUG
-        ProcessInfo.processInfo.arguments.contains("-showSettingsRootDemo")
-#else
-        false
-#endif
     }
 
     private var isPurchaseFailureRootFixture: Bool {
@@ -198,12 +197,14 @@ struct AppRootView: View {
 
     private func migrate() async {
         do {
-            _ = try await migration.run(collectionStore: collectionStore, preferences: preferences)
+            // Legacy data has no owner until its collector claims it.
+            let unassigned = collectionStore.ownerKey == nil ? collectionStore : CollectionStore()
+            _ = try await migration.run(collectionStore: unassigned, preferences: preferences)
+            if isReady { await collectionStore.load() }
             monetization.protectExistingUserIfNeeded(
                 hasCompletedOnboarding: preferences.hasCompletedOnboarding
             )
             coordinator?.setMonetizationCohort(monetization.accessCohort)
-            await collectionStore.load()
             migrationError = nil
         } catch {
             migrationError = BrickValLocalization.localized("Brickvalue could not copy your Expo data yet. Nothing was deleted.")

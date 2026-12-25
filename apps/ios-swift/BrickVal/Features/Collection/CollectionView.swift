@@ -82,9 +82,26 @@ struct CollectionView: View {
 
                 if store.isLoading && store.items.isEmpty {
                     CollectionLoadingView()
+                } else if let error = store.loadError {
+                    VStack(spacing: 12) {
+                        Text(error)
+                            .multilineTextAlignment(.center)
+                        Button("Retry") { Task { await store.load() } }
+                            .buttonStyle(.bordered)
+                            .controlSize(.large)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 32)
                 } else {
                     PortfolioSummaryView(value: store.totalValue, history: store.preparedHistory.portfolios[preferences.collectionMarketRegion]?[horizon]?.points ?? [], horizon: horizon)
                         .padding(.top, BrickValStyle.CollectionLayout.heroTop)
+                    if store.totalQuantity > 0 {
+                        Text("\(store.totalQuantity - store.unpricedQuantity) of \(store.totalQuantity) priced")
+                            .font(.caption.weight(.medium).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .padding(.top, 6)
+                            .accessibilityIdentifier("collection.priceCoverage")
+                    }
                     PortfolioChartView(
                         horizon: $horizon,
                         region: $preferences.collectionMarketRegion,
@@ -197,7 +214,7 @@ struct CollectionView: View {
             )
         }
         .refreshable {
-            await store.load()
+            if store.errorMessage != nil { await store.load() }
             guard let coordinator else { return }
             await store.refreshMarketHistory(using: coordinator.apiClient, force: true)
         }

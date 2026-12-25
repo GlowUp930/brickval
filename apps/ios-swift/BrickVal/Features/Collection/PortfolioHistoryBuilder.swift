@@ -33,6 +33,8 @@ struct PreparedCollectionHistory: Sendable {
     var portfolios: [MarketRegion: [PortfolioHorizon: PortfolioMarketHistory]] = [:]
     var items: [String: [MarketRegion: [PortfolioHorizon: [StockChartPoint]]]] = [:]
     var snapshots: [String: [MarketRegion: [PortfolioHorizon: MarketSnapshot]]] = [:]
+    /// Newest completed sale per item and condition. Active listings never count.
+    var lastSold: [String: Date] = [:]
 }
 
 enum PortfolioHistoryBuilder {
@@ -110,6 +112,7 @@ enum PortfolioHistoryBuilder {
                     ($0, marketSnapshot(regionalSales, horizon: $0, now: now))
                 })
             }
+            result.lastSold[sourceItem.id] = allSales.filter { $0.source == "sold" }.map(\.date).max()
             result.items[sourceItem.id] = regionalSeries
             result.snapshots[sourceItem.id] = regionalSnapshots
         }

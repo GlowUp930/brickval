@@ -1,0 +1,81 @@
+import Foundation
+import RevenueCat
+import Testing
+@testable import BrickVal
+
+struct PaywallOfferTests {
+    private let yearlyID = "com.brickval.app.pro.yearly"
+    private let monthlyID = "com.brickval.app.pro.monthly"
+
+    @Test func savingComesFromTheStorePricesOfEachCountry() {
+        #expect(offer(yearly: "49.99", monthly: "5.99").savingsPercent == 30)
+        #expect(offer(yearly: "79.99", monthly: "9.99").savingsPercent == 33)
+    }
+
+    @Test func savingIsHiddenWhenYearlyIsNotCheaperOrAPlanIsMissing() {
+        #expect(offer(yearly: "119.88", monthly: "9.99").savingsPercent == nil)
+        #expect(offer(yearly: "150", monthly: "9.99").savingsPercent == nil)
+        #expect(offer(yearly: "49.99", monthly: "0").savingsPercent == nil)
+        #expect(offer(yearly: "49.99", monthly: nil).savingsPercent == nil)
+    }
+
+    @Test func plansKeepTheStorePriceTextWithYearlyFirst() {
+        let offer = offer(yearly: "79.99", monthly: "9.99")
+
+        #expect(offer.plans.map(\.id) == [yearlyID, monthlyID])
+        #expect(offer.plans.map(\.localizedPrice) == ["$79.99", "$9.99"])
+        #expect(offer.plans.map(\.period) == [.yearly, .monthly])
+    }
+
+    @Test func trialIsOnlyOfferedToEligiblePeople() {
+        #expect(offer(yearly: "49.99", monthly: "5.99", eligible: [yearlyID]).yearly?.trialDays == 7)
+        #expect(offer(yearly: "49.99", monthly: "5.99", eligible: []).yearly?.trialDays == nil)
+        // Monthly has no introductory offer, whatever the eligibility says.
+        #expect(offer(yearly: "49.99", monthly: "5.99", eligible: [yearlyID, monthlyID]).monthly?.trialDays == nil)
+    }
+
+    @Test func weekLongTrialIsShownInDaysAndPaidIntroIsNotCalledATrial() {
+        let week = TestStoreProductDiscount(
+            identifier: "week", price: 0, localizedPriceString: "$0.00", paymentMode: .freeTrial,
+            subscriptionPeriod: SubscriptionPeriod(value: 1, unit: .week), numberOfPeriods: 1, type: .introductory
+        )
+        let paid = TestStoreProductDiscount(
+            identifier: "paid", price: 1, localizedPriceString: "$1.00", paymentMode: .payUpFront,
+            subscriptionPeriod: SubscriptionPeriod(value: 1, unit: .week), numberOfPeriods: 1, type: .introductory
+        )
+
+        #expect(offer(yearly: "49.99", monthly: nil, intro: week, eligible: [yearlyID]).yearly?.trialDays == 7)
+        #expect(offer(yearly: "49.99", monthly: nil, intro: paid, eligible: [yearlyID]).yearly?.trialDays == nil)
+    }
+
+    private func offer(
+        yearly: String?,
+        monthly: String?,
+        intro: TestStoreProductDiscount? = nil,
+        eligible: Set<String> = []
+    ) -> PaywallOffer {
+        let sevenDays = TestStoreProductDiscount(
+            identifier: "trial", price: 0, localizedPriceString: "$0.00", paymentMode: .freeTrial,
+            subscriptionPeriod: SubscriptionPeriod(value: 7, unit: .day), numberOfPeriods: 1, type: .introductory
+        )
+        return PaywallOffer(
+            yearly: yearly.map { product(yearlyID, price: $0, unit: .year, intro: intro ?? sevenDays) },
+            monthly: monthly.map { product(monthlyID, price: $0, unit: .month, intro: nil) },
+            trialEligibleProductIDs: eligible
+        )
+    }
+
+    private func product(
+        _ id: String,
+        price: String,
+        unit: SubscriptionPeriod.Unit,
+        intro: TestStoreProductDiscount?
+    ) -> StoreProduct {
+        TestStoreProduct(
+            localizedTitle: id, price: Decimal(string: price)!, currencyCode: "USD",
+            localizedPriceString: "$\(price)", productIdentifier: id, productType: .autoRenewableSubscription,
+            localizedDescription: id, subscriptionPeriod: SubscriptionPeriod(value: 1, unit: unit),
+            introductoryDiscount: intro, locale: Locale(identifier: "en_US")
+        ).toStoreProduct()
+    }
+}

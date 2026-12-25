@@ -4,6 +4,58 @@ import Testing
 
 @MainActor
 struct CollectionHistoryRefreshTests {
+    @Test func refreshRevaluesOnlyTheOwnedConditionAndPreservesConcurrentEdits() async throws {
+        let repo = CollectionRepository(fileURL: URL.temporaryDirectory.appending(path: UUID().uuidString))
+        let store = CollectionStore(repository: repo)
+        var item = CollectionItem(setNumber: "sh0001", itemType: .minifig, name: "Test", theme: "LEGO", condition: .used)
+        item.pricingSnapshot = try JSONDecoder().decode(LookupPricing.self, from: Data("{}".utf8))
+        try await store.add(item, isPro: true)
+        let gate = AsyncStream<Void>.makeStream()
+        var api = BrickValAPIClient.live()
+        api.collectionHistory = { _ in
+            for await _ in gate.stream { break }
+            return try JSONDecoder().decode(CollectionHistoryResponse.self, from: Data(#"""
+            {"items":[{"identifier":"sh0001","item_type":"minifig","new_sales":[],"used_sales":[],
+              "fetched_at":"2026-01-02T00:00:00Z","pricing":{"new_sold_avg_usd":100,"used_stock_avg_usd":7.5}}]}
+            """#.utf8))
+        }
+        let task = Task { await store.refreshMarketHistory(using: api) }
+        while !store.isRefreshingHistory { await Task.yield() }
+        try await store.setQuantity(4, for: item, isPro: true)
+        gate.continuation.finish()
+        await task.value
+        let reopened = CollectionStore(repository: repo)
+        await reopened.load()
+        let saved = try #require(reopened.items.first)
+        #expect(saved.quantity == 4 && saved.condition == .used)
+        #expect(reopened.totalValue == 30 && reopened.unpricedQuantity == 0)
+        #expect(saved.valuationUpdatedAt == "2026-01-02T00:00:00Z")
+        #expect(saved.dataSource == "listing")
+        #expect(saved.pricingSnapshot?.preferredNewValue == 100)
+        #expect(saved.pricingSnapshot?.preferredUsedValue == 7.5)
+        #expect(saved.recordedHistory.isEmpty)
+    }
+
+    @Test func rateLimitStopsSubsequentBatchesAndImmediateRetries() async throws {
+        let store = CollectionStore(repository: CollectionRepository(fileURL: URL.temporaryDirectory.appending(path: UUID().uuidString)))
+        let batch = (0..<45).map { CollectionItem(setNumber: String(10000 + $0), itemType: .set, name: "Test", theme: "LEGO") }
+        try await store.add(batch, isPro: true)
+        var api = BrickValAPIClient.live()
+        let calls = AsyncStream<Int>.makeStream()
+        api.collectionHistory = { requests in
+            calls.continuation.yield(requests.count)
+            throw APIError(endpoint: "history", statusCode: 429, code: "rate_limited", serverMessage: nil)
+        }
+        await store.refreshMarketHistory(using: api)
+        await store.refreshMarketHistory(using: api, force: true)
+        calls.continuation.finish()
+        var sizes = [Int]()
+        for await size in calls.stream { sizes.append(size) }
+        #expect(sizes == [20])
+        #expect(store.historyErrorMessage != nil)
+        #expect(!store.isRefreshingHistory && store.items.count == 45)
+    }
+
     @Test func freshButMissingSoldRowsAreRefetched() async throws {
         let repository = CollectionRepository(fileURL: URL.temporaryDirectory.appending(path: UUID().uuidString))
         let store = CollectionStore(repository: repository)
@@ -66,6 +118,9 @@ struct CollectionHistoryRefreshTests {
         await store.refreshMarketHistory(using: api)
         let reopened = CollectionStore(repository: repository)
         await reopened.load()
+        // The fixture sales end in September 2026. Keep the rolling quarter
+        // anchored to that market window, regardless of the test host date.
+        reopened.prepareHistoryIfNeeded(now: CollectionHistoryDemo.referenceDate)
         await reopened.waitForPreparedHistory()
 
         let saved = try #require(reopened.items.first)

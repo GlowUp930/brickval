@@ -6,6 +6,7 @@ struct ScannerStatusView: View {
     let intent: ScanIntent
     let smartScanMessage: String?
     let isImportingPhoto: Bool
+    var retriesPhoto = false
     let retry: (() -> Void)?
     let photoTips: (() -> Void)?
 
@@ -25,7 +26,7 @@ struct ScannerStatusView: View {
                     .multilineTextAlignment(.center)
             }
             if case .failed = phase, let retry {
-                Button("Try again", systemImage: "arrow.clockwise", action: retry)
+                Button(retriesPhoto ? "Retry this photo" : "Try again", systemImage: "arrow.clockwise", action: retry)
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
                     // Keep the recovery action a real, independently hittable
@@ -75,7 +76,8 @@ struct ScannerStatusView: View {
     }
 
     private var retryHint: String {
-        intent == .bulk
+        if retriesPhoto { return BrickValLocalization.localized("Retry this photo") }
+        return intent == .bulk
             ? BrickValLocalization.localized("Retries the current bulk scan or prepares the camera again")
             : BrickValLocalization.localized("Prepares the camera again")
     }

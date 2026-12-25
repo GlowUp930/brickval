@@ -155,6 +155,7 @@ extension BrickValAPIClient {
                 var form = MultipartFormData()
                 form.append(name: "image", filename: "bulk-region.jpg", contentType: "image/jpeg", fileData: imageData)
                 form.append(name: "regionId", value: regionID)
+                form.append(name: "priceAlternatives", value: "on_review")
                 form.append(name: "sessionToken", value: sessionToken)
                 form.finalize()
                 let request = try await request(

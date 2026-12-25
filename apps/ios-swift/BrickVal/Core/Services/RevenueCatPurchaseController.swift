@@ -24,7 +24,7 @@ private final class LiveRevenueCatPurchaseClient: RevenueCatPurchaseClient {
 }
 
 @MainActor
-final class RevenueCatPurchaseController: PurchaseController, OfferCodeRedemptionClient {
+final class RevenueCatPurchaseController: PurchaseController, OfferCodeRedemptionClient, PaywallStore {
     private let entitlementStore: EntitlementStore
     private let notificationCoordinator: NotificationCoordinator
     private let purchaseClient: any RevenueCatPurchaseClient
@@ -36,6 +36,7 @@ final class RevenueCatPurchaseController: PurchaseController, OfferCodeRedemptio
     private let publishSubscription: (RevenueCat.CustomerInfo) -> Void
     var onPurchaseRestriction: (@MainActor (PurchaseFailure, String?) -> Void)?
     private var syncTasks: [Task<Void, Never>] = []
+    private var paywallProducts: [String: RevenueCat.StoreProduct] = [:]
     private(set) var purchasePlacement: String?
     private(set) var paywallViewID: String?
 
@@ -91,7 +92,7 @@ final class RevenueCatPurchaseController: PurchaseController, OfferCodeRedemptio
                 let info = try await Purchases.shared.customerInfo()
                 await self?.apply(info)
             } catch {
-                self?.entitlementStore.fail(message: "We couldn't confirm your Pro status. Please try again.")
+                self?.entitlementStore.fail(message: BrickValLocalization.localized("We couldn't verify Pro access. Check your connection and try again."))
             }
         })
     }
@@ -102,6 +103,31 @@ final class RevenueCatPurchaseController: PurchaseController, OfferCodeRedemptio
             return try await self.purchaseClient.purchase(
                 product: RevenueCat.StoreProduct(sk2Product: sk2Product)
             )
+        }
+    }
+
+    /// Prices and trial eligibility for the built-in paywall, straight from the store.
+    func paywallOffer() async throws -> PaywallOffer {
+        let offering = try await Purchases.shared.offerings().current
+        let yearly = offering?.annual?.storeProduct
+        let monthly = offering?.monthly?.storeProduct
+        let products = [yearly, monthly].compactMap(\.self)
+        guard !products.isEmpty else { throw PurchasingError.storeKitProductMissing }
+        paywallProducts = Dictionary(products.map { ($0.productIdentifier, $0) }, uniquingKeysWith: { first, _ in first })
+        let eligibility = await Purchases.shared.checkTrialOrIntroDiscountEligibility(
+            productIdentifiers: Array(paywallProducts.keys)
+        )
+        return PaywallOffer(
+            yearly: yearly,
+            monthly: monthly,
+            trialEligibleProductIDs: Set(eligibility.filter { $0.value.status == .eligible }.keys)
+        )
+    }
+
+    func purchase(productID: String) async -> PurchaseResult {
+        await performPurchase(productID: productID) {
+            guard let product = self.paywallProducts[productID] else { throw PurchasingError.storeKitProductMissing }
+            return try await self.purchaseClient.purchase(product: product)
         }
     }
 

@@ -1,4 +1,21 @@
 import SwiftUI
+import UniformTypeIdentifiers
+
+struct CollectionExport: FileDocument {
+    static let readableContentTypes: [UTType] = [.json]
+    let items: [CollectionItem]
+
+    init(items: [CollectionItem]) { self.items = items }
+
+    init(configuration: ReadConfiguration) throws {
+        guard let data = configuration.file.regularFileContents else { throw CocoaError(.fileReadCorruptFile) }
+        items = try JSONDecoder().decode([CollectionItem].self, from: data)
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: try JSONEncoder().encode(items))
+    }
+}
 
 private enum SettingsSheet: String, Identifiable {
     case account
@@ -16,7 +33,9 @@ struct SettingsView: View {
     @State private var showClearConfirmation = false
     @State private var presentedSheet: SettingsSheet?
     @State private var isRestoring = false
-    @State private var clearError: String?
+    @State private var dataError: String?
+    @State private var export: CollectionExport?
+    @State private var isExporting = false
     @State private var purchaseMessage: String?
     @State private var secretLogoTapCount = 0
     @State private var lastSecretLogoTap = Date.distantPast
@@ -48,6 +67,7 @@ struct SettingsView: View {
                 profileActions
                 scannerSettings(
                     autoScan: $preferences.smartAutoScanEnabled,
+                    sounds: $preferences.scanSoundsEnabled,
                     consent: $preferences.scanImprovementConsent
                 )
                 appSettings
@@ -86,7 +106,13 @@ struct SettingsView: View {
         } message: {
             Text("This cannot be undone.")
         }
-        .alert("Collection was not cleared", isPresented: errorBinding) { }
+        .fileExporter(isPresented: $isExporting, document: export, contentType: .json, defaultFilename: "BrickValue-Collection") { result in
+            export = nil
+            if case let .failure(error) = result { dataError = error.localizedDescription }
+        }
+        .alert("Collection data", isPresented: errorBinding) { } message: {
+            Text(dataError ?? "")
+        }
         .alert("Purchase update", isPresented: purchaseMessageBinding) {
             Button("OK", role: .cancel) { purchaseMessage = nil }
         } message: {
@@ -246,7 +272,7 @@ struct SettingsView: View {
         .profileCardStyle()
     }
 
-    private func scannerSettings(autoScan: Binding<Bool>, consent: Binding<Bool>) -> some View {
+    private func scannerSettings(autoScan: Binding<Bool>, sounds: Binding<Bool>, consent: Binding<Bool>) -> some View {
         VStack(alignment: .leading, spacing: BrickValStyle.Primitive.space12) {
             sectionHeader("Scanning")
             Toggle(isOn: autoScan) {
@@ -257,11 +283,15 @@ struct SettingsView: View {
                 )
             }
             .tint(accent)
+            Toggle(isOn: sounds) {
+                Label("Scan sounds", systemImage: "speaker.wave.2")
+            }
+            .tint(accent)
             Toggle(isOn: consent) {
                 profileRowText(
                     icon: "sparkles",
                     title: "Help improve scans",
-                    subtitle: "Scan feedback and image upload only happen with your consent."
+                    subtitle: "Scans send photos for identification. Share an extra copy to improve recognition."
                 )
             }
             .tint(accent)
@@ -349,6 +379,15 @@ struct SettingsView: View {
     private var dataSettings: some View {
         VStack(spacing: BrickValStyle.Primitive.space12) {
             sectionHeader("Collection data")
+            Button {
+                export = CollectionExport(items: collection.items)
+                isExporting = true
+            } label: {
+                profileRow(icon: "square.and.arrow.up", title: "Export collection", subtitle: "Saved on this device only.", trailing: "JSON" as String)
+            }
+            .accessibilityIdentifier("profile.exportCollection")
+            .buttonStyle(.plain)
+            .disabled(collection.items.isEmpty)
             Button(role: .destructive) {
                 showClearConfirmation = true
             } label: {
@@ -551,7 +590,7 @@ struct SettingsView: View {
     }
 
     private var errorBinding: Binding<Bool> {
-        Binding(get: { clearError != nil }, set: { if !$0 { clearError = nil } })
+        Binding(get: { dataError != nil }, set: { if !$0 { dataError = nil } })
     }
 
     private var purchaseMessageBinding: Binding<Bool> {
@@ -585,8 +624,10 @@ struct SettingsView: View {
             isRestoring = true
             defer { isRestoring = false }
             do {
-                try await coordinator?.restorePurchases()
-                purchaseMessage = BrickValLocalization.localized("Purchases restored.")
+                guard let coordinator else { throw PurchasingError.storeKitProductMissing }
+                let restored = try await coordinator.restorePurchases()
+                purchaseMessage = restored ? BrickValLocalization.localized("Purchases restored.")
+                    : BrickValLocalization.localized("No active subscription found.")
             } catch {
                 purchaseMessage = error.localizedDescription
             }
@@ -597,7 +638,7 @@ struct SettingsView: View {
         do {
             try await collection.clear()
         } catch {
-            clearError = error.localizedDescription
+            dataError = error.localizedDescription
         }
     }
 }

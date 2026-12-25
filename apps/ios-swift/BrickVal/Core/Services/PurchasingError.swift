@@ -157,6 +157,15 @@ struct PurchaseFailure: LocalizedError, Equatable, Sendable {
                     underlyingCode: nil,
                     productID: productID
                 )
+#if compiler(>=6.4)
+            case .invalidPresentationContext:
+                return Self.from(
+                    revenueCatCode: RevenueCat.ErrorCode.storeProblemError.rawValue,
+                    underlyingDomain: nil,
+                    underlyingCode: nil,
+                    productID: productID
+                )
+#endif
             case .notEntitled, .systemError, .unknown:
                 return Self.from(
                     revenueCatCode: RevenueCat.ErrorCode.storeProblemError.rawValue,

@@ -90,6 +90,10 @@ struct HardScanAccessView: View {
         .onDisappear { coordinator?.hangDiagnostics.record(.accessGate, .disappeared) }
         .task {
             reveal()
+            guard monetization.pendingScanPaywall else { return }
+            monetization.pendingScanPaywall = false
+            guard !entitlements.isPro, !shouldShowExistingFreeExplainer else { return }
+            presentPaywall(source: "onboarding_personal_scan")
         }
     }
 
@@ -163,9 +167,7 @@ struct HardScanAccessView: View {
 
     private var existingFreeLinks: some View {
         VStack(spacing: 0) {
-            Button("Restore purchases") {
-                Task { try? await coordinator?.restorePurchases() }
-            }
+            PurchaseRestoreButton()
             .frame(maxWidth: .infinity, minHeight: 44)
             .accessibilityIdentifier("hardAccess.existingFree.restore")
 
@@ -224,7 +226,7 @@ struct HardScanAccessView: View {
                     .frame(width: isCompact ? 138 : 184, height: isCompact ? 138 : 184)
                     .accessibilityHidden(true)
 
-                ProBadge(state: .requiresPro, compact: false)
+                ProBadge(state: entitlements.isPro ? .active : .requiresPro, compact: false)
                     .padding(BrickValStyle.Primitive.space12)
             }
 
@@ -265,7 +267,8 @@ struct HardScanAccessView: View {
                     presentPaywall(source: "scanner_gate")
                 }
             } label: {
-                Text(coordinator?.clerk?.user == nil ? "Sign in to upgrade" : "Subscribe")
+                Text(coordinator?.clerk?.user == nil
+                     ? (entitlements.isPro ? "Sign in to continue" : "Sign in to upgrade") : "Subscribe")
                     .font(.headline.weight(.bold))
                     .foregroundStyle(.black)
                     .frame(maxWidth: .infinity, minHeight: isCompact ? 50 : 56)
@@ -298,9 +301,7 @@ struct HardScanAccessView: View {
                     .frame(minHeight: 44)
             }
 
-            Button("Restore purchases") {
-                Task { try? await coordinator?.restorePurchases() }
-            }
+            PurchaseRestoreButton()
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(.white)
             .frame(minHeight: 44)
@@ -372,4 +373,53 @@ struct HardScanAccessView: View {
     NavigationStack { HardScanAccessView() }
         .environment(MonetizationStore(experimentRoll: { 0 }))
         .environment(EntitlementStore())
+}
+
+struct PurchaseRestoreButton: View {
+    @Environment(EntitlementStore.self) private var entitlements
+    @Environment(\.appSDKCoordinator) private var coordinator
+    @State private var restoring = false
+    @State private var restoreMessage: String?
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Button {
+                guard !restoring else { return }
+                restoring = true
+                restoreMessage = nil
+                Task {
+                    defer { restoring = false }
+                    do {
+                        guard let coordinator else { throw PurchasingError.storeKitProductMissing }
+                        let restored = try await coordinator.restorePurchases()
+                        if restored {
+                            restoreMessage = coordinator.clerk?.user == nil
+                                ? BrickValLocalization.localized("Pro restored. Sign in to continue.")
+                                : BrickValLocalization.localized("Purchases restored.")
+                        } else {
+                            restoreMessage = BrickValLocalization.localized("No active subscription found.")
+                        }
+                    } catch is CancellationError {
+                        return
+                    } catch {
+                        restoreMessage = BrickValLocalization.localized("We couldn't connect to the App Store. Check your connection and try again.")
+                    }
+                }
+            } label: {
+                if restoring {
+                    ProgressView("Restoring purchases…")
+                } else {
+                    Text("Restore purchases").frame(minHeight: 44)
+                }
+            }
+            .disabled(restoring)
+            if let notice = restoreMessage ?? entitlements.errorMessage {
+                Text(verbatim: notice)
+                    .font(.footnote)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.updatesFrequently)
+            }
+        }
+    }
 }

@@ -17,6 +17,7 @@ struct ScannerView: View {
     @State private var store: ScanStore
     @State private var isShowingScanTips = false
     @State private var isShowingPhotoGuide = false
+    @State private var showingSinglePhotos = false
     @State private var selectedGuidePhoto: PhotosPickerItem?
     @State private var isImportingGuidePhoto = false
     @State private var selectedBulkPhoto: PhotosPickerItem?
@@ -85,29 +86,43 @@ struct ScannerView: View {
         _store = State(initialValue: store)
     }
 
-    var body: some View {
-        @Bindable var store = store
+    private var scannerContent: some View {
         VStack(spacing: 0) {
-            Picker("Scan mode", selection: scanIntentBinding) {
-                ForEach(ScanIntent.allCases) { intent in
-                    ScanModePickerLabel(intent: intent).tag(intent)
+            HStack(spacing: 8) {
+                Picker("Scan mode", selection: scanIntentBinding) {
+                    ForEach(ScanIntent.allCases) { intent in
+                        ScanModePickerLabel(intent: intent).tag(intent)
+                    }
                 }
-            }
-            .pickerStyle(.segmented)
-            .controlSize(.large)
-            .frame(maxWidth: 340, minHeight: 56)
-            .accessibilityIdentifier("scanner.modePicker")
-            .postHogNoMask()
-            .padding(.top, 8)
-            .padding(.bottom, 4)
-            .overlay {
-                BulkModePickerIconOverlay()
-            }
-            .overlay {
-                if store.intent == .bulk, bulkModeBoostTrigger > 0 {
-                    BulkModeBoostEffect(trigger: bulkModeBoostTrigger, variant: .lightningLead)
+                .pickerStyle(.segmented)
+                .controlSize(.large)
+                .frame(maxWidth: 340, minHeight: 56)
+                .accessibilityIdentifier("scanner.modePicker")
+                .postHogNoMask()
+                .padding(.top, 8)
+                .padding(.bottom, 4)
+                .overlay {
+                    BulkModePickerIconOverlay()
                 }
+                .overlay {
+                    if store.intent == .bulk, bulkModeBoostTrigger > 0 {
+                        BulkModeBoostEffect(trigger: bulkModeBoostTrigger, variant: .lightningLead)
+                    }
+                }
+
+                Button {
+                    dismissScanTips()
+                    store.presentedSheet = .manualLookup
+                } label: {
+                    Image(systemName: "number.square")
+                        .font(.title2.weight(.semibold))
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Add a LEGO set by number")
+                .accessibilityIdentifier("scanner.setNumber")
             }
+            .padding(.horizontal)
+            .disabled([.capturing, .identifying].contains(store.phase) || isImportingBulkPhoto || isImportingGuidePhoto)
 
             ScannerAllowanceView(
                 intent: store.intent,
@@ -211,11 +226,12 @@ struct ScannerView: View {
                             intent: store.intent,
                             smartScanMessage: store.intent == .single ? store.smartScanMessage : nil,
                             isImportingPhoto: isImportingBulkPhoto || isImportingGuidePhoto,
+                            retriesPhoto: store.canRetryPhoto,
                             retry: {
                                 store.recordRetryTap(
                                     retryKind: store.intent == .bulk && store.frozenImageData != nil
                                         ? "bulk_scan"
-                                        : "camera"
+                                        : (store.canRetryPhoto ? "single_photo" : "camera")
                                 )
                                 if store.intent == .bulk, store.frozenImageData != nil {
                                     startScanOperation { await store.retryBulkScan() }
@@ -276,6 +292,11 @@ struct ScannerView: View {
                 isCameraReady: store.phase.allowsLiveDetection || store.canCaptureAfterFailure,
                 isImportingPhoto: isImportingBulkPhoto || isImportingGuidePhoto,
                 bulkPhotoItem: $selectedBulkPhoto,
+                chooseSinglePhoto: {
+                    dismissScanTips()
+                    store.setPhotoLoading(true)
+                    showingSinglePhotos = true
+                },
                 toggleTorch: {
                     coordinator?.analytics.capture(
                         PostHogEvent.scanTorchToggled,
@@ -305,6 +326,20 @@ struct ScannerView: View {
         .accessibilityHidden(isShowingPhotoGuide)
         .allowsHitTesting(!isShowingPhotoGuide)
         .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private var activeScanner: some View {
+        scannerContent
+        .photosPicker(isPresented: $showingSinglePhotos, selection: $selectedGuidePhoto, matching: .images)
+        .onChange(of: showingSinglePhotos) { _, showing in
+            if !showing, selectedGuidePhoto == nil { store.setPhotoLoading(false) }
+        }
+        .onChange(of: preferences.smartAutoScanEnabled, initial: true) { _, enabled in
+            store.setAutomaticScanning(enabled)
+        }
+        .onChange(of: preferences.scanSoundsEnabled, initial: true) { _, enabled in
+            store.setScanSounds(enabled)
+        }
         .task(id: scenePhase) {
             guard runsCameraLoop else { return }
             if scenePhase == .active {
@@ -379,7 +414,9 @@ struct ScannerView: View {
             guard let item = selectedGuidePhoto else { return }
             isShowingPhotoGuide = false
             isImportingGuidePhoto = true
+            store.setPhotoLoading(true)
             defer {
+                store.setPhotoLoading(false)
                 isImportingGuidePhoto = false
                 selectedGuidePhoto = nil
             }
@@ -452,18 +489,31 @@ struct ScannerView: View {
             // Do not auto-submit immediately when returning from a reminder.
             store.pauseAutomaticScanningForReminder()
         }
+    }
+
+    @ViewBuilder
+    private func scannerSheet(_ sheet: ScannerSheet) -> some View {
+        switch sheet {
+        case .manualLookup: ManualSetEntryView()
+        case .partColor(let detection): PartColorSelectionView(detection: detection, store: store)
+        case .result(let result):
+            let checkMatch: (() -> Void)? = store.singleMatches.count > 1 ? { store.checkSingleMatch() } : nil
+            ScanResultView(
+                result: result,
+                reset: store.reset,
+                retryPricing: { try await store.retryPricing(for: result) },
+                checkMatch: checkMatch,
+                scanAttemptID: store.scanAttemptID
+            )
+        case .review(let review): ScanReviewView(review: review, store: store)
+        }
+    }
+
+    var body: some View {
+        @Bindable var store = store
+        activeScanner
         .sheet(item: $store.presentedSheet) { sheet in
-            switch sheet {
-            case .manualLookup: ManualLookupView(store: store)
-            case .partColor(let detection): PartColorSelectionView(detection: detection, store: store)
-            case .result(let result):
-                ScanResultView(
-                    result: result,
-                    reset: store.reset,
-                    retryPricing: { try await store.retryPricing(for: result) }
-                )
-            case .review(let review): ScanReviewView(review: review, store: store)
-            }
+            scannerSheet(sheet)
         }
         .fullScreenCover(item: $store.presentedBulkResults) { presentation in
             BulkScanResultsView(

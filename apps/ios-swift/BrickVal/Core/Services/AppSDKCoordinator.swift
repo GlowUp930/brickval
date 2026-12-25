@@ -24,6 +24,8 @@ final class AppSDKCoordinator: SuperwallDelegate {
     private(set) var paywallPresentationError: String?
     private(set) var offerCodeRedemptionState: OfferCodeRedemptionState = .idle
     var purchaseRestrictionGuide: PurchaseRestrictionGuideContext?
+    /// The built-in paywall while it is on screen.
+    private(set) var paywall: PaywallModel?
 
     var superwallSeed: Int? {
         guard superwallConfigured else { return nil }
@@ -43,6 +45,9 @@ final class AppSDKCoordinator: SuperwallDelegate {
     @ObservationIgnored private let dismissPresentedPaywall: @MainActor () async -> Void
     @ObservationIgnored private var pendingManualDismissal: (@MainActor () -> Void)?
     @ObservationIgnored private var pendingManualDismissalPlacement: ProPlacement?
+    @ObservationIgnored private var paywallStore: (any PaywallStore)?
+    @ObservationIgnored private let paywallPresenter: any PaywallPresenting
+    @ObservationIgnored private let offerCodesEnabled: @MainActor () -> Bool
 
     init(
         entitlementStore: EntitlementStore,
@@ -52,12 +57,18 @@ final class AppSDKCoordinator: SuperwallDelegate {
         dismissPresentedPaywall: @escaping @MainActor () async -> Void = {
             guard Superwall.isInitialized else { return }
             await Superwall.shared.dismiss()
-        }
+        },
+        paywallStore: (any PaywallStore)? = nil,
+        paywallPresenter: (any PaywallPresenting)? = nil,
+        offerCodesEnabled: @escaping @MainActor () -> Bool = { true }
     ) {
         self.entitlementStore = entitlementStore
         self.notificationCoordinator = notificationCoordinator
         self.offerCodeClient = offerCodeClient
         self.dismissPresentedPaywall = dismissPresentedPaywall
+        self.paywallStore = paywallStore
+        self.paywallPresenter = paywallPresenter ?? PaywallPresenter()
+        self.offerCodesEnabled = offerCodesEnabled
         analytics = PostHogAnalytics(apiKey: Self.configurationValue("PostHogAPIKey"))
         entitlementStore.onProActivation = { [analytics] source, isTrial in
             var properties: [String: Any] = ["activation_source": source]
@@ -115,12 +126,16 @@ final class AppSDKCoordinator: SuperwallDelegate {
             controller.onPurchaseRestriction = { [weak self] _, placement in
                 Task { @MainActor [weak self] in
                     guard let self else { return }
+                    await self.closePaywall(reason: .purchaseRestricted)
                     await self.dismissPresentedPaywall()
                     self.purchaseRestrictionGuide = PurchaseRestrictionGuideContext(placement: placement)
                 }
             }
             if self.offerCodeClient == nil {
                 self.offerCodeClient = controller
+            }
+            if self.paywallStore == nil {
+                self.paywallStore = controller
             }
             Purchases.configure(withAPIKey: revenueCatKey)
             purchasesConfigured = true
@@ -166,6 +181,11 @@ final class AppSDKCoordinator: SuperwallDelegate {
             PostHogEvent.upgradeRequested,
             properties: ["placement": placement.rawValue]
         )
+        if let paywallStore, !usesRemotePaywall {
+            showsSubscriptionFallback = false
+            openPaywall(placement: placement, store: paywallStore, feature: nil, manualDismissal: manualDismissal)
+            return true
+        }
         guard superwallConfigured else {
             showsSubscriptionFallback = true
             return true
@@ -194,12 +214,83 @@ final class AppSDKCoordinator: SuperwallDelegate {
                 "source": "pro_feature",
             ]
         )
+        if let paywallStore, !usesRemotePaywall {
+            openPaywall(placement: placement, store: paywallStore, feature: feature, manualDismissal: nil)
+            return true
+        }
         guard superwallConfigured else {
             showsSubscriptionFallback = true
             return true
         }
         paywallPresentationError = nil
         resolveAndRegister(placement: placement, params: params, feature: feature)
+        return true
+    }
+
+    /// Remote switch back to the Superwall paywall without an app release.
+    private var usesRemotePaywall: Bool {
+        superwallConfigured && analytics.isFeatureEnabled(Self.remotePaywallFlag)
+    }
+
+    private func openPaywall(
+        placement: ProPlacement,
+        store: any PaywallStore,
+        feature: (@MainActor () -> Void)?,
+        manualDismissal: (@MainActor () -> Void)?
+    ) {
+        guard paywall == nil else { return }
+        paywallPresentationError = nil
+        let model = PaywallModel(
+            placement: placement,
+            store: store,
+            showsOfferCode: offerCodesEnabled(),
+            isPro: { [entitlementStore] in entitlementStore.isPro },
+            onClose: { [weak self] reason in
+                Task { @MainActor [weak self] in
+                    guard let self, await closePaywall(reason: reason) else { return }
+                    if reason.grantsPro { feature?() }
+                    if reason == .manualClose { manualDismissal?() }
+                }
+            },
+            onRedeem: { [weak self] in
+                self?.handleCustomPaywallAction(withName: Self.showPromoRedeemAction)
+            }
+        )
+        guard paywallPresenter.present(model) else {
+            handlePaywallPresentationFailure(placement: placement, reason: "not_presented")
+            return
+        }
+        paywall = model
+        purchaseController?.setPurchasePlacement(placement.rawValue)
+        purchaseController?.setPaywallViewID(model.id)
+        analytics.capture(
+            PostHogEvent.paywallPresented,
+            properties: [
+                "placement": placement.rawValue,
+                "source_placement": placement.rawValue,
+                "paywall_view_id": model.id,
+                "paywall": "collector_slab",
+            ]
+        )
+    }
+
+    /// Returns false when the built-in paywall was already closed.
+    @discardableResult
+    private func closePaywall(reason: PaywallModel.CloseReason) async -> Bool {
+        guard let model = paywall else { return false }
+        paywall = nil
+        purchaseController?.setPurchasePlacement(nil)
+        purchaseController?.clearPaywallViewID()
+        analytics.capture(
+            PostHogEvent.paywallDismissed,
+            properties: [
+                "placement": model.placement.rawValue,
+                "close_reason": reason.rawValue,
+                "paywall_view_id": model.id,
+                "paywall": "collector_slab",
+            ]
+        )
+        await paywallPresenter.dismiss()
         return true
     }
 
@@ -251,6 +342,7 @@ final class AppSDKCoordinator: SuperwallDelegate {
         pendingManualDismissalPlacement = nil
         Task { @MainActor [weak self] in
             guard let self else { return }
+            await closePaywall(reason: .offerCode)
             await dismissPresentedPaywall()
             guard offerCodeRedemptionState == .preparing else { return }
             offerCodeRedemptionState = .presenting
@@ -338,9 +430,14 @@ final class AppSDKCoordinator: SuperwallDelegate {
         }
     }
 
-    func restorePurchases() async throws {
-        guard purchasesConfigured else { return }
+    @discardableResult
+    func restorePurchases() async throws -> Bool {
+        guard purchasesConfigured else { throw PurchasingError.storeKitProductMissing }
+        let originalUser = clerk?.user?.id
+        let originalCustomer = Purchases.shared.appUserID
         let info = try await Purchases.shared.restorePurchases()
+        guard !Task.isCancelled, clerk?.user?.id == originalUser,
+              Purchases.shared.appUserID == originalCustomer else { throw CancellationError() }
         let isPro = info.entitlements["pro"]?.isActive == true
         entitlementStore.update(isPro: isPro, source: "restore",
                                 isTrial: info.entitlements["pro"].map { $0.periodType == .trial })
@@ -351,6 +448,7 @@ final class AppSDKCoordinator: SuperwallDelegate {
             let active = Set(info.entitlements.activeInCurrentEnvironment.keys.map { Entitlement(id: $0) })
             Superwall.shared.subscriptionStatus = active.isEmpty ? .inactive : .active(active)
         }
+        return isPro
     }
 
     func synchronizeIdentity(userID: String?) async {
@@ -365,12 +463,15 @@ final class AppSDKCoordinator: SuperwallDelegate {
             if Purchases.shared.appUserID != userID {
                 _ = try? await Purchases.shared.logIn(userID)
             }
+            guard !Task.isCancelled, clerk?.user?.id == userID else { return }
             await synchronizeServerEntitlement()
+            guard !Task.isCancelled, clerk?.user?.id == userID else { return }
             if superwallConfigured { Superwall.shared.identify(userId: userID) }
         } else {
             if !Purchases.shared.isAnonymous {
                 _ = try? await Purchases.shared.logOut()
             }
+            guard !Task.isCancelled, clerk?.user == nil else { return }
             if superwallConfigured { Superwall.shared.reset() }
         }
         if let distinctID = analytics.distinctID {
@@ -379,8 +480,9 @@ final class AppSDKCoordinator: SuperwallDelegate {
     }
 
     func synchronizeServerEntitlement() async {
-        guard purchasesConfigured else { return }
-        guard let result = try? await apiClient.syncSubscription(), result.verified, result.isPro else {
+        guard purchasesConfigured, let userID = clerk?.user?.id else { return }
+        guard let result = try? await apiClient.syncSubscription(), !Task.isCancelled,
+              clerk?.user?.id == userID, result.verified, result.isPro else {
             return
         }
         entitlementStore.update(isPro: true, source: "server_sync")
@@ -526,6 +628,7 @@ final class AppSDKCoordinator: SuperwallDelegate {
     }
 
     private static let showPromoRedeemAction = "showPromoRedeem"
+    private static let remotePaywallFlag = "superwall_paywall"
 }
 
 private struct UpgradeRequest: @unchecked Sendable {

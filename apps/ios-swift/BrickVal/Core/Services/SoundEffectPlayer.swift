@@ -3,7 +3,7 @@ import Foundation
 import OSLog
 
 @MainActor
-final class SoundEffectPlayer: NSObject {
+final class SoundEffectPlayer {
     enum Effect {
         case cashRegister
         case bulkModePowerUp
@@ -25,10 +25,12 @@ final class SoundEffectPlayer: NSObject {
         }
     }
 
-    private var activePlayers: [AVAudioPlayer] = []
+    var isEnabled = true
+    private var players: [Effect: [AVAudioPlayer]] = [:]
     private let logger = Logger(subsystem: "com.brickval.app", category: "SoundEffects")
 
     func play(_ effect: Effect) {
+        guard isEnabled else { return }
         guard let url = Bundle.main.url(
             forResource: effect.resourceName,
             withExtension: effect.fileExtension
@@ -44,16 +46,21 @@ final class SoundEffectPlayer: NSObject {
             // Playback keeps scan feedback audible when the iPhone silent
             // switch is on, while mixWithOthers avoids stopping the user's
             // music or podcast.
-            try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
-            try session.setActive(true)
-
-            let player = try AVAudioPlayer(contentsOf: url)
-            player.volume = 1
-            player.delegate = self
-            player.prepareToPlay()
-            activePlayers.append(player)
+            if session.category != .playback || !session.categoryOptions.contains(.mixWithOthers) {
+                try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            }
+            let player: AVAudioPlayer
+            if let ready = players[effect]?.first(where: { !$0.isPlaying }) {
+                player = ready
+                player.currentTime = 0
+            } else {
+                guard (players[effect]?.count ?? 0) < 4 else { return }
+                try session.setActive(true)
+                player = try AVAudioPlayer(contentsOf: url)
+                player.prepareToPlay()
+                players[effect, default: []].append(player)
+            }
             if !player.play() {
-                activePlayers.removeAll { $0 === player }
                 logger.error("Audio player rejected sound effect: \(effect.resourceName, privacy: .public)")
             }
         } catch {
@@ -62,14 +69,6 @@ final class SoundEffectPlayer: NSObject {
             logger.error(
                 "Unable to play sound effect \(effect.resourceName, privacy: .public): \(error.localizedDescription, privacy: .public)"
             )
-        }
-    }
-}
-
-extension SoundEffectPlayer: AVAudioPlayerDelegate {
-    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-        Task { @MainActor [weak self] in
-            self?.activePlayers.removeAll { $0 === player }
         }
     }
 }
