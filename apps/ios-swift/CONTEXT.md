@@ -1,5 +1,158 @@
 # BrickVal Native iOS Context
 
+## Version 1.17 (200): native paywall — 2026-12-25
+
+Version 1.16 went live on the App Store on 24 December, so this work ships as
+1.17. It adds the native collector-card paywall and a "Last sold" date on
+collection item pages to the build 199 onboarding. The date is the newest completed BrickLink sale for the selected
+condition; the line is hidden when there is none.
+
+The simulator loaded live US prices: $49.99 a year with a seven-day trial and
+$5.99 a month, shown as "Save 30%". The unit suite (328 tests), the UI suite and
+the localization audit passed. A real purchase, trial, restore and physical
+device were not tested. A native speaker has not reviewed the new translations.
+
+Xcode uploaded 1.17 (200) to App Store Connect on 25 December. Apple's
+processing and the TestFlight groups have not been checked, because the site
+asked for sign-in. The archive is
+`~/Library/Developer/Xcode/Archives/2026-12-25/BrickVal 1.17 (200).xcarchive`.
+
+The Release settings in `project.yml` name a signing identity that is no longer
+on this Mac. The archive used automatic signing, passed to `xcodebuild` as
+`DEVELOPMENT_TEAM=4CQHLZBSU7 CODE_SIGN_STYLE=Automatic
+CODE_SIGN_IDENTITY="Apple Development" PROVISIONING_PROFILE_SPECIFIER=` with
+`-allowProvisioningUpdates`. The export used `method` `app-store-connect`,
+`destination` `upload` and `signingStyle` `automatic`.
+
+Before App Review, the preview screen still needs a way past it for someone
+without a minifigure photo (see the build 199 notes).
+
+
+## Local build 1.16 (199) — 2026-12-24
+
+Build 199 replaces the first-use path from 198. It has not been archived or
+uploaded. TestFlight still has 198.
+
+Get Started now opens a sample lot of six figures. The collector picks a price
+range and the app reveals fixed sample prices. The total is $93.09, from average
+BrickLink sold prices dated 24 December 2026. The next screen previews
+detections from the camera or a library photo using only the on-device detector.
+It sends no recognition request and uses no scan allowance. After the preview,
+onboarding completes and the Pro offer opens. Replay app tour keeps the three
+walkthrough screens.
+
+The preview screen has no skip. Without a photo containing a minifigure, a new
+user can only leave by relaunching and signing in from the first screen. Give
+App Review a sample photo, or add an exit before submitting. The review notes
+drafted for 198 do not cover this step.
+
+Fixes made during verification: the status bar is readable on the dark reveal,
+disabled buttons are dimmed while a photo is processed, and the lot total fits
+at large text sizes and reads correctly in Arabic. Nine strings that were
+missing translations now have all 13 languages. A native speaker has not
+reviewed them.
+
+### Verification
+
+On the final code, all 33 UI tests passed. The unit suite had one failure in
+the image disk cache test while two simulators were running. That test waits
+0.2 seconds for a background cleanup. The unit suite then passed three
+consecutive runs alone. The 89 backend tests, 75 reliability assertions,
+TypeScript, lint and localization audit passed.
+
+The flow was checked by hand on an iPhone 17e simulator in English, including
+camera denial, a photo without figures and the Pro offer. The lot demo was also
+checked in Arabic at a large accessibility text size. A live camera, purchase,
+restore and physical devices were not tested.
+
+## TestFlight 1.16 (198) — 2026-12-23
+
+Build 198 combines the next changes from the
+[December improvement plan](../../docs/audits/2026-12-12-brickvalue-ux-performance.md).
+It follows the separate 197 archive. The subscription requirement is unchanged.
+
+First use goes from the demo to the existing access screen. The three extra
+walkthrough screens are available through Replay app tour. A successful save
+can prompt for a rating. Single mode offers a photo picker, set-number entry
+and another look at available matches. Temporary failures can reuse the same
+photo. In bulk mode the first completed region opens review. The app keeps
+confirmed matches separate from uncertain variants, retries failed requests
+and tracks saved figures so partial saves cannot add them twice.
+
+Profile explains local storage and exports the active collection as JSON.
+Each account uses a separate collection file. The collector must choose
+whether to claim an existing unassigned collection or start empty. Claiming
+moves the original and its recovery files to that account. Starting empty
+leaves them on this device for another account. The app does not sync those
+files across devices. A missing or damaged sales cache triggers a refresh
+without removing quantities, saved quotes or recorded values.
+
+The backend changes and
+[request migration](../../supabase/migrations/20261212000000_authorize_pro_request.sql)
+are local. Apply the migration before deploying the matching backend. It
+combines the Pro check, pending-deletion check and rate accounting into one
+transaction for signed-in subscribers. Older databases use the existing
+checks when the function is absent. The last entitlement check still runs
+before returning a metered result.
+
+### Verification on 13 December 2026
+
+The small iPhone simulator launched 1.16 (198). All 306 native unit tests
+and 32 UI tests passed across the runs, including a 200-holding portfolio,
+60 price labels and language changes. The final run repeated the unit suite
+and three language checks after removing a global test language override.
+The simulator ZIP in `build/BrickVal-1.16-198-simulator.zip` passed integrity
+checks. The app signature verified and both Core ML models and 13 locales
+were present. The ZIP contains no test bundle.
+
+TypeScript, lint, 89 backend tests, 75 reliability assertions and the
+localization audit passed. In-memory PostgreSQL 17.5 covered a clean schema,
+a repeat migration, function permissions and all three request budgets.
+The standalone PostgreSQL suite could not start because macOS denied shared
+memory creation. Multi-connection validation and physical-device tests for
+camera timing, account migration, purchases and restores remain open.
+The production SQL function and backend were deployed with policy 6 active.
+Apple processed the signed upload. Build 198 is attached to the 1.16 draft.
+See [release checks](docs/release-1.16-198.md) before submitting for review.
+
+## Local build 1.16 (197) — 2026-12-12
+
+This build combines the scanner reliability and responsiveness work from the
+[December review](../../docs/audits/2026-12-12-brickvalue-ux-performance.md)
+on the native build 196 code line. Launch no longer waits on the two fixed
+logo timers or reloads the collection after migration. The scanner honors the
+auto-scan switch, supports single-photo import and manual set lookup, and
+keeps a compressed photo for explicit retry after temporary failures.
+
+Bulk review can start with the first completed region. Unconfirmed matches
+stay out of the subtotal until selected. Saving while later results arrive
+keeps saved region IDs separate. Photo crops share a session-scoped image.
+Pro restores report the outcome. The app waits for server deletion before
+clearing the device collection. Price-history refreshes merge into the latest
+quantities in a single write and stop on rate limits.
+
+The matching backend changes are local. Deploy them for provider outage
+classification, deferred alternative pricing and updated collection quotes.
+An older history response without a quote keeps the saved value. The Pro
+requirement and metering policy are unchanged.
+
+Xcode Organizer contains the unsigned 1.16 (197) iPhone Release archive.
+The arm64 binary and dSYM share UUID `4CFA73AA-0F0C-3207-972A-738A0D9DBB78`.
+Both scanner models and all 13 localizations are present. The two local ZIPs
+are under `apps/ios-swift/build/`. Distribution signing must be restored on
+the Mac for a TestFlight build. The project retains its original certificate
+and provisioning profile settings. The archive completed at 11:45 pm
+Melbourne time. Further changes to bulk retry and result tracking in the
+working tree after that time are outside these two packages.
+
+The small iPhone simulator launched build 197. The bulk demo showed the
+original crop and correction choices together in Traditional Chinese.
+TypeScript compilation and the 13-language catalog audit passed. Physical
+camera, purchase and restore, live provider and device timing checks remain
+open. Xcode warned about ambiguous plural selection for the existing
+two-count “Comparing” message. No TestFlight upload, App Review submission or
+backend deployment was made.
+
 ## TestFlight build 196 — 2026-11-23
 
 Apple processed [1.15 (196)](https://appstoreconnect.apple.com/apps/6771715475/testflight/ios/f08f0d11-1f95-4c15-86c4-d21e16161060).
@@ -760,6 +913,7 @@ The full 100-test Swift suite passed on the small iPhone simulator on 2026-08-15
 - Free collection capacity counts unique products, not total quantity or condition slots. New and Used copies of one product share one free slot. Existing over-limit users may edit or remove saved items but cannot add another unique product.
 - `ProBadge` is the only feature-level Pro mark. Use `PRO` for locked features and `PRO ACTIVE` for subscribers; do not use a crown or sparkle as the Pro logo.
 - A successful new purchase presents one dismissible full-screen welcome that summarizes unlocked features; restore and entitlement-refresh callbacks do not. The welcome contains the optional post-purchase growth survey.
+- Upgrade entry points open the native SwiftUI paywall. The PostHog flag `superwall_paywall` switches them back to Superwall. See [`docs/decisions/0006-native-paywall.md`](docs/decisions/0006-native-paywall.md).
 - Contextual Superwall placements fall back to the configured `brickval_upgrade` campaign. If purchasing is unavailable, present the native Subscription screen rather than silently ignoring the action.
 - New users can be assigned once to the persisted access experiment. The treatment is a full-app Pro gate; the control keeps the metered experience. Existing users and onboarding replays remain soft-access users. RevenueCat entitlement resolution must finish before the treatment gate can appear, and the server policy remains the kill switch. See [`docs/decisions/0001-new-user-access-experiment.md`](docs/decisions/0001-new-user-access-experiment.md).
 - Notifications are event-based and opt-in: soft users may request one daily scan-reset reminder, Pro trial users may request one reminder 48 hours before renewal, and subscribers may opt into billing-action alerts. Hard-gated non-purchasers receive no permission prompt. Local reminders use the iOS scheduler; account alerts use direct APNs. Server notification flags can disable each category without an app release, and notification taps deep-link to Scan or Profile > Subscription. See [`docs/decisions/0002-cohort-notification-sequence.md`](docs/decisions/0002-cohort-notification-sequence.md).

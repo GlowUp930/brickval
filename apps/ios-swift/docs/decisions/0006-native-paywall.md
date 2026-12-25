@@ -1,0 +1,33 @@
+# Native Paywall
+
+Date: 2026-12-24
+
+## Decision
+
+The app opens its own SwiftUI paywall (`Features/Paywall/`) instead of the
+Superwall web paywall. The approved design is an example collector card that
+shows a market value and a last-sold date. Its tilt, foil and count-up are
+native animation.
+
+The PostHog flag `superwall_paywall` is the way back. When it is on and Superwall
+is configured, every upgrade entry point uses the Superwall placements again,
+without a release. The flag has not been created, so the native paywall is the
+default.
+
+## Rules
+
+- Prices, currency and trial length come from RevenueCat's current offering.
+  The saving is calculated from those two prices and rounded down.
+- A free trial is mentioned only when Apple reports that this customer is
+  eligible for it.
+- The amount billed is the largest text in each plan. Close and Restore are
+  always visible.
+- If prices cannot load, the paywall says so and offers Try again.
+- The card's price and date are fixed samples and stay labelled "Example".
+
+## Consequences
+
+- Changing the paywall now needs an app release.
+- Superwall experiments and reporting do not cover people who see the native
+  paywall. PostHog `paywall_presented` and `paywall_dismissed` carry
+  `paywall: collector_slab`.

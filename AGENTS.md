@@ -13,6 +13,22 @@ responsive, and the localization audit passes.
 The reported PostHog observation is consistent with this route. The session's
 build, replay flags, and Google sign-in outcome still need direct verification.
 
+## Legacy Expo scanner termination — 2026-11-28
+
+[BRICKVAL-16](https://areyouok-4x.sentry.io/issues/7826260270/) groups three
+terminations on Expo 1.0.1 builds 28 and 29. All three reported a missing
+`palette` value immediately before Sentry recorded the termination. The latest
+component stack points to `ScanHome`. Running the historical scanner style
+function reproduced the error from an out-of-scope color reference. A one-line
+scope correction passed, as did the subsequent Expo revision and the archived
+Expo source. The reports lack an OS termination reason or a native stack, so
+memory pressure and the exact reason iOS killed the process remain unverified.
+The current native Swift scanner does not execute this Expo code. Apple lists
+[BrickValue 1.15](https://apps.apple.com/au/app/brickvalue-minifig-scanner/id6771715475)
+as live for iOS 17 and later. Upgrading in place is the recovery path for old
+installs. The Expo production channel has no update for runtime 1.0.1. Recovery
+on the affected devices is unverified.
+
 ## TestFlight build 196 — 2026-11-23
 
 Apple processed [1.15 (196)](https://appstoreconnect.apple.com/apps/6771715475/testflight/ios/f08f0d11-1f95-4c15-86c4-d21e16161060).
@@ -129,6 +145,17 @@ UTC cohorts and explicit production/device/TestFlight/replay filters. Synthetic
 query checks pass. Live reconciliation and dashboard publication remain pending
 because concurrent Chrome activity interrupted SQL access. See the
 [correction audit](docs/audits/2026-09-27-onboarding-analytics.md).
+
+## Feature usage review — 2026-09-26
+
+The [PostHog feature usage review](docs/audits/2026-09-26-feature-usage.md)
+records a rolling 14-day physical App Store snapshot: 151 app-ready users,
+69 scan users, 59 single-scan users, and 34 bulk-scan users. Single scanning
+leads measured core-feature reach. Only 13 scan users scan on multiple dates;
+bulk results and collection saves are concentrated in a small group. Counts
+exclude simulator and TestFlight events but are not audited retention or
+attempt-success rates. No live analytics or paywall configuration changed.
+
 
 ## Optional retention reminders — 2026-09-26
 
