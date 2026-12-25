@@ -24,8 +24,16 @@ CODE_SIGN_IDENTITY="Apple Development" PROVISIONING_PROFILE_SPECIFIER=` with
 `-allowProvisioningUpdates`. The export used `method` `app-store-connect`,
 `destination` `upload` and `signingStyle` `automatic`.
 
-Before App Review, the preview screen still needs a way past it for someone
-without a minifigure photo (see the build 199 notes).
+Three fixes landed after that upload and are not in build 200:
+
+- The onboarding preview screen has a "Skip for now" button, so someone without
+  a minifigure photo can go on.
+- Deleting an account from Clerk's profile screen always removes that account's
+  collection from the phone. Clerk signs the user out before it reports the
+  deletion, so the app remembers the last signed-in collection.
+- Retrying failed figures no longer counts as a second bulk scan.
+
+They need a new build before App Review.
 
 
 ## Local build 1.16 (199) — 2026-12-24

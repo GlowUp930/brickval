@@ -1,3 +1,4 @@
+import ClerkKit
 import Foundation
 import Testing
 @testable import BrickVal
@@ -157,6 +158,32 @@ struct CollectionStoreTests {
         #expect(signedOut.items.isEmpty && !defaults.bool(forKey: key))
         #expect(try await deleted.load().isEmpty)
         #expect(try await kept.load().first?.quantity == 5)
+        #expect(try await unassigned.load().first?.quantity == 7)
+    }
+
+    @Test func accountDeletedAfterSignOutStillRemovesThatAccountsCollection() async throws {
+        let suite = "clerk-deletion-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        let url = temporaryURL()
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+        }
+        let unassigned = CollectionRepository(fileURL: url)
+        let deleted = CollectionRepository(fileURL: url, accountID: "deleted")
+        try await unassigned.replace(with: [fixture(quantity: 7)])
+        try await deleted.replace(with: [fixture(quantity: 2)])
+
+        // Clerk clears the user, which installs the signed-out collection, before it sends the event.
+        let cleanup = AccountDeletionCleanup()
+        cleanup.track(CollectionStore(repository: deleted, defaults: defaults))
+        cleanup.track(CollectionStore(repository: unassigned, defaults: defaults))
+        let events = AsyncStream<AuthEvent>.makeStream()
+        events.continuation.yield(.accountDeleted)
+        events.continuation.finish()
+        await cleanup.run(events.stream)
+
+        #expect(try await deleted.load().isEmpty)
         #expect(try await unassigned.load().first?.quantity == 7)
     }
 

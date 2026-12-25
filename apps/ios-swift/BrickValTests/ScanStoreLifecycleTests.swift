@@ -581,6 +581,53 @@ struct ScanStoreLifecycleTests {
     }
 
     @Test @MainActor
+    func retryingFailedFiguresCountsOneGuestBulkScan() async throws {
+        let suite = "ScanStoreLifecycleTests.bulkRetry.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let monetization = MonetizationStore(defaults: defaults, initialPolicy: MonetizationPolicy(
+            version: 5,
+            accessExperiment: .init(enabled: false, hardPaywallPercent: 0, trialDays: 7),
+            gates: .init(singleDaily: true, bulkRepeat: true, collectionCapacity: true,
+                         marketHistory: false, appearance: true, offerCodes: true),
+            limits: .init(singleScansPerDay: 3, introductoryBulkScans: 2, collectionUniqueItems: 10),
+            notifications: .init(enabled: true, scanReset: true, trialEnding: true, accountAction: true)
+        ))
+        let regions = (0..<2).map { index in
+            BulkScanRegion(regionId: "region-\(index)", boundingBox: NormalizedBoundingBox(
+                x: Double(index) * 0.4, y: 0.2, width: 0.3, height: 0.3
+            ))
+        }
+        let failures = BackendCallProbe()
+        var api = BrickValAPIClient.successfulLookupStub
+        api.identifyBulkRegion = { _, regionID, _ in
+            if regionID == "region-1" {
+                await failures.record()
+                if await failures.value() == 1 {
+                    throw APIError(endpoint: "identify-region", statusCode: 503, serverMessage: nil)
+                }
+            }
+            return try ScanStoreLifecycleTests.bulkRegionPayload(regionID: regionID)
+        }
+        let store = ScanStore(api: api, bulkPhotoDetector: StubBulkPhotoDetector(regions: regions))
+        store.configureMonetization(monetization, isPro: false)
+        let presentation = BulkScanPresentation(
+            imageData: try recoveryImageData(), regions: regions, recoveryToken: nil,
+            source: .photoLibrary, sessionToken: "session"
+        )
+        store.presentedBulkResults = presentation
+
+        await store.processBulkPresentation(presentation)
+        #expect(presentation.successfulCount == 1)
+        #expect(defaults.integer(forKey: "brickvalue_guest_bulk_scans_used") == 1)
+
+        presentation.retryFailedRegions()
+        await store.processBulkPresentation(presentation)
+        #expect(presentation.successfulCount == 2)
+        #expect(defaults.integer(forKey: "brickvalue_guest_bulk_scans_used") == 1)
+    }
+
+    @Test @MainActor
     func importedPhoto400ReportsAndKeepsPhotoForRetry() async throws {
         let reporter = RecordingAppErrorReporter()
         let api = BrickValAPIClient(

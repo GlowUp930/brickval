@@ -1580,7 +1580,13 @@ final class ScanStore {
             presentation.terminalError = BrickValLocalization.localized("We couldn't identify any figures. Try a brighter photo with the figures separated and facing forward.")
         }
         if hasResults {
-            monetization?.recordSuccessfulBulk(serverUsage: usage)
+            // Retrying failed figures belongs to the scan that was already counted.
+            if presentation.hasCountedUsage {
+                monetization?.applyServerUsage(usage)
+            } else {
+                presentation.hasCountedUsage = true
+                monetization?.recordSuccessfulBulk(serverUsage: usage)
+            }
             if monetization?.policy.requiresSubscription == false, monetization?.isSignedIn == true,
                let referralStatus = try? await api.referralStatus() {
                 monetization?.applyReferralStatus(referralStatus)

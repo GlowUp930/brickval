@@ -131,6 +131,10 @@ final class ScannerProcessingLayoutUITests: XCTestCase {
         XCTAssertEqual(app.buttons["personal.camera"].label, "Scan")
         app.buttons["personal.camera"].tap()
         XCTAssertTrue(app.otherElements["bulkPreview.locked"].waitForExistence(timeout: 20))
+        // The Pro offer opens by itself after the preview.
+        let closeOffer = app.buttons["paywall.close"]
+        XCTAssertTrue(closeOffer.waitForExistence(timeout: 20))
+        closeOffer.tap()
 
         let upgrade = app.buttons["Sign in to upgrade"]
         XCTAssertTrue(upgrade.waitForExistence(timeout: 15))
@@ -175,8 +179,35 @@ final class ScannerProcessingLayoutUITests: XCTestCase {
         app.buttons["personal.camera"].tap()
         XCTAssertTrue(app.otherElements["bulkPreview.locked"].waitForExistence(timeout: 20))
         XCTAssertFalse(app.buttons["bulkPreview.upgrade"].exists)
+        // The Pro offer opens by itself after the preview.
+        let closeOffer = app.buttons["paywall.close"]
+        XCTAssertTrue(closeOffer.waitForExistence(timeout: 20))
+        closeOffer.tap()
         XCTAssertTrue(app.buttons["Sign in to upgrade"].waitForExistence(timeout: 15))
         XCTAssertFalse(app.tabBars.firstMatch.exists)
+    }
+
+    func testPersonalScanCanBeSkippedWithoutAMinifigure() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-has_completed_onboarding", "NO", "-testPersonalLot", "-brickval_language_override", "en"]
+        app.launch()
+        XCTAssertTrue(app.buttons["onboarding.getStarted"].waitForExistence(timeout: 10))
+        app.buttons["onboarding.getStarted"].tap()
+        app.buttons["lot.guess.0"].tap()
+        XCTAssertTrue(app.buttons["lot.continue"].waitForExistence(timeout: 14))
+        app.buttons["lot.continue"].tap()
+        let skip = app.buttons["personal.skip"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 5))
+        XCTAssertEqual(skip.label, "Skip for now")
+        XCTAssertTrue(skip.isHittable)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Skip the preview"
+        shot.lifetime = .keepAlways
+        add(shot)
+        skip.tap()
+        XCTAssertTrue(app.buttons["Sign in to upgrade"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["personal.camera"].exists)
+        XCTAssertFalse(app.buttons["paywall.close"].exists)
     }
 
     func testOnboardingGetStartedRespondsWithoutStartupDelay() {

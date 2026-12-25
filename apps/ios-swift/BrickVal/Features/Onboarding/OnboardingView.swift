@@ -53,7 +53,7 @@ struct OnboardingView: View {
                 .ignoresSafeArea()
 
             if step == .personalScan {
-                PersonalScanPreview(transitionID: scanTransition) {
+                PersonalScanPreview(transitionID: scanTransition, skip: finishOnboarding) {
                     monetization.pendingScanPaywall = true
                     finishOnboarding()
                 }
@@ -1370,6 +1370,7 @@ private struct OnboardingLotDemo: View {
 private struct PersonalScanPreview: View {
     let transitionID: Namespace.ID
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let skip: () -> Void
     let finish: () -> Void
     @Environment(\.openURL) private var openURL
     @State private var denied = false
@@ -1451,6 +1452,12 @@ private struct PersonalScanPreview: View {
                     .accessibilityIdentifier("personal.library")
                     .disabled(processing)
                     .opacity(processing ? 0.45 : 1)
+                    Button(action: skip) {
+                        Text("Skip for now")
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .accessibilityIdentifier("personal.skip")
                     Spacer(minLength: 12)
                 }
                 .padding(.horizontal, 24)

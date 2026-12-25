@@ -1,3 +1,4 @@
+import ClerkKit
 import StoreKit
 import SwiftUI
 
@@ -7,6 +8,7 @@ struct SDKEnvironmentRootView: View {
     @Environment(EntitlementStore.self) private var entitlements
     @State private var hasDismissedOnboardingDemo = false
     @State private var isOfferCodeRedemptionPresented = false
+    @State private var accountDeletionCleanup = AccountDeletionCleanup()
     let coordinator: AppSDKCoordinator
 
     var body: some View {
@@ -103,16 +105,10 @@ struct SDKEnvironmentRootView: View {
             if let clerk = coordinator.clerk {
                 AppRootView()
                     .environment(clerk)
-                    .task(id: ObjectIdentifier(collection)) {
-                        guard collection.ownerKey != nil else { return }
-                        for await event in clerk.auth.events {
-                            if case .accountDeleted = event {
-                                guard !Task.isCancelled else { return }
-                                do { try await collection.clearForAccountDeletion() }
-                                catch { /* CollectionStore retains the cleanup request and user-facing error. */ }
-                            }
-                        }
+                    .onChange(of: ObjectIdentifier(collection), initial: true) {
+                        accountDeletionCleanup.track(collection)
                     }
+                    .task { await accountDeletionCleanup.run(clerk.auth.events) }
                     .task(id: clerk.user?.id) {
                         let userID = clerk.user?.id
                         await coordinator.synchronizeIdentity(userID: userID)
@@ -157,6 +153,26 @@ struct SDKEnvironmentRootView: View {
             coordinator.analytics.updatePlan(isPro: isPro)
             guard isPro else { return }
             Task { await coordinator.synchronizeServerEntitlement() }
+        }
+    }
+}
+
+/// Removes the local collection when Clerk's own profile screen deletes the account.
+@MainActor
+final class AccountDeletionCleanup {
+    private var collection: CollectionStore?
+
+    /// Clerk signs the user out before it reports the deletion, so keep the
+    /// last signed-in collection instead of the signed-out one that replaces it.
+    func track(_ collection: CollectionStore) {
+        if collection.ownerKey != nil { self.collection = collection }
+    }
+
+    func run(_ events: AsyncStream<AuthEvent>) async {
+        for await event in events {
+            guard case .accountDeleted = event else { continue }
+            // CollectionStore keeps the cleanup request if the file cannot be removed.
+            try? await collection?.clearForAccountDeletion()
         }
     }
 }

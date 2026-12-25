@@ -50,6 +50,7 @@ final class BulkScanPresentation: Identifiable {
     private(set) var retryableRegionIDs: Set<String> = []
     private(set) var savedRegionIDs: Set<String> = []
     private(set) var retryNumber = 0
+    @ObservationIgnored var hasCountedUsage = false
     var lastResponseAt: ContinuousClock.Instant?
     private(set) var revision = 0
     var terminalError: String?
