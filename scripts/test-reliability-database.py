@@ -34,6 +34,15 @@ with tempfile.TemporaryDirectory(prefix='bv-audit-') as directory:
         # Only the unrelated Supabase bucket catalog is stubbed. Referral tables/RPCs are exact source.
         sql('CREATE SCHEMA storage; CREATE TABLE storage.buckets(id text PRIMARY KEY, name text, public boolean);')
         sql((ROOT / 'supabase/schema.sql').read_text())
+        request_migration = (ROOT / 'supabase/migrations/20261212000000_authorize_pro_request.sql').read_text()
+        sql(request_migration)
+        sql(request_migration)
+        sql((ROOT / 'tests/fixtures/pro-request-access.sql').read_text())
+        sql("INSERT INTO users(id,is_pro) VALUES('concurrent-request',true);")
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+            claims = list(pool.map(lambda _: sql("SELECT authorize_pro_request('concurrent-request','history');"), range(8)))
+        assert claims.count('allowed') == 6 and claims.count('limited') == 2, claims
+        sql("DELETE FROM users WHERE id='concurrent-request';")
         observations = {}
         sql("INSERT INTO users(id) VALUES ('owner'),('a'),('b'),('c'),('d'),('e'); INSERT INTO referral_codes(referrer_user_id,code) VALUES ('owner','ABCD2345');")
         observations['self_referral'] = json.loads(sql("SELECT claim_referral_code('owner','ABCD2345','self');"))

@@ -72,12 +72,18 @@ try {
   const b=pricing.computePricing(ebay,{sold_new:{avg_price:'90'}},'12345',false).pricing;
   check(b.data_source,'sold');check(b.used_data_source,'listing');
 
-  const scanAccess=await load('src/lib/scan-request-access.ts',{'@clerk/nextjs/server':auth});
+  const scanAccess=await load('src/lib/scan-request-access.ts',{
+    '@clerk/nextjs/server':auth,
+    './revenuecat-entitlement':`export async function fetchRevenueCatProEntitlement(){return globalThis.bvAudit.reconciled===true;}`,
+  });
   process.env.BRICKVALUE_RECOVERY_SECRET='audit-only';
   process.env.NODE_ENV='test'; delete process.env.VERCEL;
   globalThis.bvAudit.userId=null;
   let budget=true, unavailable=false, paid=false;
-  globalThis.bvAudit.db={async rpc(){return unavailable ? {error:'outage'} : {data:budget};},from(table){return {async upsert(){return {error:null};},select(){const q={eq(){return q;},gt(){return q;},in(){return Promise.resolve({data:[]});},async maybeSingle(){return {data:table==='users' ? {is_pro:paid} : null};}};return q;}};}};
+  globalThis.bvAudit.db={async rpc(name){
+    if (name==='authorize_pro_request') return {error:{code:'PGRST202'}};
+    return unavailable ? {error:'outage'} : {data:budget};
+  },from(table){return {async upsert(){return {error:null};},select(){const q={eq(){return q;},gt(){return q;},in(){return Promise.resolve({data:[]});},async maybeSingle(){return {data:table==='users' ? {is_pro:paid} : null};}};return q;}};}};
   const guest=await scanAccess.scanRequestAccess(request({}));
   check(guest.status,402);
   check((await guest.json()).error,'paywall');
@@ -94,11 +100,32 @@ try {
   // Reading collection history has its own request budget and never touches scan-credit RPCs.
   budget=true; unavailable=false; globalThis.bvAudit.userId='audit-user';
   const historyCalls=[];
-  globalThis.bvAudit.db.rpc=async (name, args)=>{historyCalls.push({name,args});return {data:true};};
+  globalThis.bvAudit.db.rpc=async (name, args)=>{historyCalls.push({name,args});return {data:'allowed'};};
   check((await scanAccess.scanRequestAccess(request({}), 'history')).userId,'audit-user');
   check(historyCalls.length,1);
-  check(historyCalls[0].name,'consume_service_rate_limit');
-  check(historyCalls[0].args.p_key.startsWith('history-requests:'),true);
+  check(historyCalls[0].name,'authorize_pro_request');
+  check(historyCalls[0].args,{p_scope:'history',p_user_id:'audit-user'});
+  check((await scanAccess.scanRequestAccess(new Request('http://localhost/identify-region'))).userId,'audit-user');
+  check(historyCalls[1].args.p_scope,'regions');
+  check((await scanAccess.scanRequestAccess(request({}))).userId,'audit-user');
+  check(historyCalls[2].args.p_scope,'primary');
+  let rpcCount=0;
+  for (const [outcome,http] of [['deleting',503],['limited',429],['bad-response',503],[null,503]]) {
+    globalThis.bvAudit.db.rpc=async ()=>{rpcCount++; return outcome ? {data:outcome} : {error:{code:'timeout'}};};
+    check((await scanAccess.scanRequestAccess(request({}))).status,http);
+  }
+  check(rpcCount,4);
+  paid=false;
+  const recoveryCalls=[];
+  globalThis.bvAudit.db.rpc=async name=>{
+    recoveryCalls.push(name);
+    if(name==='apply_subscription_entitlement') paid=true;
+    return {data:paid ? 'allowed' : 'inactive'};
+  };
+  check((await scanAccess.scanRequestAccess(request({}))).status,402);
+  globalThis.bvAudit.reconciled=true;
+  check((await scanAccess.scanRequestAccess(request({}))).userId,'audit-user');
+  check(recoveryCalls,['authorize_pro_request','authorize_pro_request','apply_subscription_entitlement','authorize_pro_request']);
   globalThis.bvAudit.userId=null;
   check((await scanAccess.scanRequestAccess(expired, 'history')).status,401);
 
@@ -123,6 +150,23 @@ try {
   });
   const listingResponse=await historyRoute.POST(request({items:[{identifier:'21367',item_type:'set'}]}));
   check((await listingResponse.json()).items[0].used_sales[0].source,'listing');
+  globalThis.bvAudit.historyProvider=()=>({
+    sold_new:{currency_code:'USD',avg_price:'20',qty_avg_price:'15'},
+    stock_new:{currency_code:'EUR',avg_price:'500',qty_avg_price:'600'},
+    sold_used:{currency_code:'USD',avg_price:'0',qty_avg_price:'0'},
+    stock_used:{currency_code:'USD',avg_price:'13',qty_avg_price:'11'},
+  });
+  const quotes=await historyRoute.POST(request({items:[
+    {identifier:'21367',item_type:'set'}, {identifier:'sh0133',item_type:'minifig'},
+  ]}));
+  const [setQuote,figureQuote]=(await quotes.json()).items;
+  check(setQuote.pricing,{new_sold_avg_usd:20,new_stock_avg_usd:null,used_sold_avg_usd:null,used_stock_avg_usd:13});
+  check(figureQuote.pricing,{new_sold_avg_usd:15,new_stock_avg_usd:null,used_sold_avg_usd:null,used_stock_avg_usd:11});
+  globalThis.bvAudit.historyProvider=()=>({
+    sold_used:null, stock_used:{currency_code:'USD',qty_avg_price:'100'},
+  });
+  const partial=await historyRoute.POST(request({items:[{identifier:'sh0133',item_type:'minifig'}]}));
+  check((await partial.json()).items[0].pricing.used_stock_avg_usd,null);
 
   const region=await load('src/app/api/minifig/bulk-scan/identify-region/route.ts',{
     '@/lib/scan-request-access':`export async function scanRequestAccess(){return {userId:'audit-user'};}`,
@@ -135,6 +179,68 @@ try {
   globalThis.bvAudit.decisions=0;globalThis.bvAudit.db={async rpc(){return {data:true};}};
   function crop(){const f=new FormData();f.set('image',new Blob(['test'],{type:'image/jpeg'}),'crop.jpg');f.set('regionId','r1');f.set('sessionToken','signed-fixture');return new Request('http://localhost/identify-region',{method:'POST',body:f});}
   check((await region.POST(crop())).status,402);check((await region.POST(crop())).status,402);check(globalThis.bvAudit.decisions,2);
+  const rankedRegion=await load('src/app/api/minifig/bulk-scan/identify-region/route.ts',{
+    '@/lib/scan-request-access':`export async function scanRequestAccess(){return {userId:'audit-user'};}`,
+    '@/lib/backend-error-reporting':`export async function reportBulkScanError(){}`,
+    '@/lib/bulk-scan-session':`export function verifyBulkScanSession(){return {expiresAt:9999999999,scanSource:'camera',regionIds:['r1']};}`,
+    '@/lib/brickognize':`export class BrickognizeUnavailableError extends Error{}; export async function identifyNonSet(){return {detections:[globalThis.bvAudit.detection]};}`,
+    '@/lib/bulk-minifig-lookup':`export async function lookupBulkMinifigures([id]){
+      globalThis.bvAudit.lookups.push(id);
+      if (id === 'fig1') return [{figNumber:id,error:'not_found'}];
+      return [{figNumber:id,result:{figInfo:{fig_number:id},pricing:{used_sold_avg_usd:12}}}];
+    }`,
+    '@/lib/scan-gate':`export async function authorizeBulkScan(){return {allowed:true,usage:{}};}`,
+  });
+  globalThis.bvAudit.lookups=[];
+  globalThis.bvAudit.detection={id:'fig1',item_type:'minifig',score:0.94,alternatives:[{id:'fig2',score:0.71},{id:'FIG1',score:0.85}]};
+  const regionResponse=await rankedRegion.POST(crop());
+  const ranked=await regionResponse.json();
+  check(regionResponse.headers.get('server-timing'),
+    'total;dur='+ranked.timings.total_ms+', recognition;dur='+ranked.timings.identification_ms+', pricing;dur='+ranked.timings.pricing_ms);
+  check(ranked.timings.total_ms >= ranked.timings.identification_ms && ranked.timings.total_ms >= ranked.timings.pricing_ms,true);
+  check(ranked.status,'matched');
+  check(ranked.candidates.map(c=>c.id),['fig1','fig2']);
+  check(ranked.candidates[0].result.pricing_resolution,'identity_only');
+  check(ranked.candidates[1].result.pricing.used_sold_avg_usd,12);
+  globalThis.bvAudit.detection.alternatives[0].score=0.90;
+  globalThis.bvAudit.lookups=[];
+  const reviewForm=await crop().formData();
+  reviewForm.set('priceAlternatives','on_review');
+  const review=await (await rankedRegion.POST(new Request('http://localhost/identify-region',{method:'POST',body:reviewForm}))).json();
+  check(review.status,'review');
+  check(review.candidates.map(c=>c.id),['fig1','fig2']);
+  check(globalThis.bvAudit.lookups,['fig1']);
+  const sharedPricing=await load('src/lib/bulk-minifig-lookup.ts',{
+    './minifig-market-snapshots':`export async function resolveMinifigMarketSnapshot(id) {
+      globalThis.bvAudit.lookups.push(id);
+      await Promise.resolve();
+      return {payload:{figInfo:{fig_number:id}}};
+    }`,
+  });
+  globalThis.bvAudit.lookups=[];
+  const prices=await Promise.all(['fig1','FIG1','fig2'].map(id=>sharedPricing.lookupBulkMinifigures([id])));
+  check(globalThis.bvAudit.lookups,['fig1','fig2']);
+  check(prices.map(([row])=>row.figNumber),['fig1','fig1','fig2']);
+  await sharedPricing.lookupBulkMinifigures(['fig1']);
+  check(globalThis.bvAudit.lookups,['fig1','fig2','fig1']);
+  const single=await load('src/app/api/minifig/scan/route.ts',{
+    'next/server':next+'; export function after(){}',
+    '@/lib/scan-request-access':`export async function scanRequestAccess(){return {userId:'audit-user'};}`,
+    '@/lib/backend-error-reporting':`export async function reportMinifigPricingOutcome(){}`,
+    '@/lib/brickognize':`export class BrickognizeUnavailableError extends Error{};
+      export async function identifyNonSet(_,options) {
+        if (!options.throwOnFailure) return {detections:[]};
+        const error = new BrickognizeUnavailableError();
+        error.throttled = globalThis.bvAudit.throttled;
+        throw error;
+      }`,
+    '@/lib/minifig-market-snapshots':`export async function resolveMinifigMarketSnapshot(){throw new Error('Unexpected price lookup');}`,
+    '@/lib/scan-gate':`export async function checkFeatureAccess(){throw new Error('Duplicate check');}
+      export async function consumeFeatureUsage(){throw new Error('Cannot charge a failed request');}`,
+  });
+  check((await single.POST(crop())).status,503);
+  globalThis.bvAudit.throttled=true;
+  check((await single.POST(crop())).status,429);
   const gate=await load('src/lib/scan-gate.ts', {
     './revenuecat-entitlement':`export async function fetchRevenueCatProEntitlement(){return globalThis.bvAudit.paid;}`,
   });

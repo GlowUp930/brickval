@@ -6,6 +6,7 @@ import { MAX_LIBRARY_BULK_REGIONS, mergeBulkRegionProposals } from "@/lib/bulk-i
 import { parseBulkScanInput } from "@/lib/bulk-scan-input";
 import { issueBulkScanSession } from "@/lib/bulk-scan-session";
 import { googleVisionObjectLocalizationEnabled, localizeObjectsWithGoogleVision } from "@/lib/google-vision-localizer";
+import { getMonetizationPolicy } from "@/lib/monetization-policy";
 import { checkFeatureAccess } from "@/lib/scan-gate";
 
 const MAX_CAPTURE_BYTES = 700 * 1024;
@@ -54,7 +55,8 @@ export async function POST(req: NextRequest) {
   }
 
 
-  if (userId) {
+  // Subscription-only access was verified by scanRequestAccess.
+  if (userId && getMonetizationPolicy().version < 7) {
     const access = await checkFeatureAccess(userId, "bulk_scan");
     if (!access.allowed) {
       return NextResponse.json({

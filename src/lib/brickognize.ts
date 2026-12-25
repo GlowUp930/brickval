@@ -20,7 +20,7 @@ export interface NonSetIdentifyResponse {
 }
 
 export class BrickognizeUnavailableError extends Error {
-  constructor(message = "Brickognize is temporarily unavailable") {
+  constructor(message = "Brickognize is temporarily unavailable", readonly throttled = false) {
     super(message);
     this.name = "BrickognizeUnavailableError";
   }
@@ -51,7 +51,7 @@ export async function identifyNonSet(
   const searchRes = await postBrickognize(imageFile, imageFile.name || "image.jpg");
   if (!searchRes?.ok) {
     if (searchRes) console.warn("[identify] Brickognize search returned", searchRes.status);
-    if (options.throwOnFailure) throw new BrickognizeUnavailableError();
+    if (options.throwOnFailure) throw new BrickognizeUnavailableError(undefined, searchRes?.status === 429);
     return { detections: [] };
   }
 
@@ -63,6 +63,9 @@ export async function identifyNonSet(
     return { detections: [] };
   }
 
+  if (options.throwOnFailure && !Array.isArray(searchData?.detected_items)) {
+    throw new BrickognizeUnavailableError("Brickognize response is missing detected items");
+  }
   const analysis = analyzeBrickognizeSearchResponse(searchData);
   const collectedDetections = [...analysis.detections.all];
   const mergeDetections = () =>

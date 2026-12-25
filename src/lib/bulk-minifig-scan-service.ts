@@ -15,7 +15,7 @@ import {
 } from "./bulk-identify";
 import { hasMinifigLookupResult, lookupBulkMinifigures } from "./bulk-minifig-lookup";
 import type { NonSetDetection } from "./identify-nonset";
-import type { MinifigLookupPayload } from "./minifig-lookup";
+import { identityOnlyMinifigLookupPayload, type MinifigLookupPayload } from "./minifig-lookup";
 
 export type BulkScanTimings = {
   preprocessing_ms: number;
@@ -172,10 +172,11 @@ export async function runBulkMinifigScan(
     ...collected.filter((detection) => !detection.regionId && !assignedRecoveryKeys.has(detectionKey(detection))),
   ], regionLimit);
   const identificationFinishedAt = performance.now();
-  const candidateIDs = detections.flatMap((detection) => [
-    detection.id,
-    ...(detection.alternatives ?? []).map((candidate) => candidate.id),
-  ]);
+  // Spend the lookup budget on each physical figure before its alternatives.
+  const candidateIDs = [
+    ...detections.map((detection) => detection.id),
+    ...detections.flatMap((detection) => (detection.alternatives ?? []).map((candidate) => candidate.id)),
+  ];
   const lookupRows = await lookupBulkMinifigures(candidateIDs, 5, regionLimit);
   const resultByIdentifier = new Map(
     lookupRows.filter(hasMinifigLookupResult).map((row) => [row.figNumber.toLowerCase(), row.result])
@@ -187,14 +188,14 @@ export async function runBulkMinifigScan(
       { id: detection.id, score: detection.score },
       ...(detection.alternatives ?? []),
     ]
+      .sort((a, b) => b.score - a.score)
       .filter((candidate, index, all) => all.findIndex((item) => item.id.toLowerCase() === candidate.id.toLowerCase()) === index)
+      .slice(0, 3)
       .map((candidate) => ({
         ...candidate,
-        result: resultByIdentifier.get(candidate.id.toLowerCase()),
-      }))
-      .filter((candidate): candidate is { id: string; score: number; result: MinifigLookupPayload } => Boolean(candidate.result))
-      .slice(0, 3);
-    const runnerUpScore = detection.alternatives?.find(
+        result: resultByIdentifier.get(candidate.id.toLowerCase()) ?? identityOnlyMinifigLookupPayload(candidate.id),
+      }));
+    const runnerUpScore = candidates.find(
       (candidate) => candidate.id.toLowerCase() !== detection.id.toLowerCase()
     )?.score ?? null;
     const primaryCandidate = candidates.find(

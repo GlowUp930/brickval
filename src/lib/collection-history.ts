@@ -2,7 +2,19 @@ import type { BrickLinkPriceGuide } from "./bricklink";
 
 export type HistoryItem = { identifier: string; item_type: "set" | "minifig" | "part"; color_id?: number };
 export type HistorySale = { date: string; price_usd: number; quantity: number; seller_country_code?: string; source?: "listing" };
-export type HistoryResult = HistoryItem & { new_sales: HistorySale[]; used_sales: HistorySale[]; fetched_at: string; new_error: string | null; used_error: string | null };
+export type HistoryResult = HistoryItem & {
+  new_sales: HistorySale[];
+  used_sales: HistorySale[];
+  fetched_at: string;
+  new_error: string | null;
+  used_error: string | null;
+  pricing?: {
+    new_sold_avg_usd: number | null;
+    used_sold_avg_usd: number | null;
+    new_stock_avg_usd: number | null;
+    used_stock_avg_usd: number | null;
+  };
+};
 export type MarketGuides = { sold_new: BrickLinkPriceGuide | null; sold_used: BrickLinkPriceGuide | null; stock_new: BrickLinkPriceGuide | null; stock_used: BrickLinkPriceGuide | null };
 
 export function parseHistoryItems(body: unknown): HistoryItem[] | null {

@@ -17,7 +17,15 @@ export async function POST(request: Request) {
   const results = await collectionHistory(items, async item => {
     const key = historyKey(item);
     const cached = await getCached<HistoryResult>(key);
+    // Existing history-only entries are usable until their original expiry.
+    // Older entries cannot overwrite a saved quote on the client.
     if (cached) return cached;
+    function guideAverage(guide: MarketGuides[keyof MarketGuides]): number | null {
+      if (guide?.currency_code !== "USD") return null;
+      // Set lookups use the lot average. Parts and figures use the weighted average.
+      const average = Number(item.item_type === "set" ? guide.avg_price : guide.qty_avg_price);
+      return Number.isFinite(average) && average > 0 ? average : null;
+    }
     const rawKey = item.item_type === "set" ? `bricklink:${item.identifier}` : item.item_type === "minifig" ? `bricklink-minifig:${item.identifier}` : `bricklink-part:${item.identifier}:${item.color_id}`;
     const now = new Date();
     const { data: raw } = await supabase.from("api_cache").select("data,expires_at").eq("cache_key", rawKey).gt("expires_at", now.toISOString()).maybeSingle();
@@ -44,6 +52,13 @@ export async function POST(request: Request) {
     const newSales = soldNew.length ? soldNew : listingNew;
     const usedSales = soldUsed.length ? soldUsed : listingUsed;
     const result: HistoryResult = { ...item, new_sales: newSales, used_sales: usedSales, fetched_at: fetchedAt,
+      pricing: {
+        new_sold_avg_usd: guideAverage(guides.sold_new),
+        used_sold_avg_usd: guideAverage(guides.sold_used),
+        // Do not downgrade a saved sold price when the sales provider failed.
+        new_stock_avg_usd: guides.sold_new?.currency_code === "USD" ? guideAverage(guides.stock_new) : null,
+        used_stock_avg_usd: guides.sold_used?.currency_code === "USD" ? guideAverage(guides.stock_used) : null,
+      },
       new_error: (guides?.sold_new?.currency_code === "USD" || guides?.stock_new?.currency_code === "USD") ? null : "upstream_unavailable",
       used_error: (guides?.sold_used?.currency_code === "USD" || guides?.stock_used?.currency_code === "USD") ? null : "upstream_unavailable" };
     if (!result.new_error && !result.used_error) await setCached(key, result, Math.max(0.01, (new Date(fetchedAt).getTime() + 86400000 - now.getTime()) / 3600000));

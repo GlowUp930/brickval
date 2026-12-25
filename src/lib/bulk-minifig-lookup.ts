@@ -8,7 +8,18 @@ export type BulkMinifigLookupRow =
   | { figNumber: string; result: MinifigLookupPayload; error?: never }
   | { figNumber: string; error: "not_found"; result?: never };
 
-async function lookupOneMinifig(figNumber: string): Promise<BulkMinifigLookupRow> {
+// Share only public market data while overlapping crops await the same figure.
+const pendingLookups = new Map<string, Promise<BulkMinifigLookupRow>>();
+
+function lookupOneMinifig(figNumber: string): Promise<BulkMinifigLookupRow> {
+  const pending = pendingLookups.get(figNumber);
+  if (pending) return pending;
+  const lookup = loadMinifig(figNumber).finally(() => pendingLookups.delete(figNumber));
+  pendingLookups.set(figNumber, lookup);
+  return lookup;
+}
+
+async function loadMinifig(figNumber: string): Promise<BulkMinifigLookupRow> {
   try {
     const snapshot = await resolveMinifigMarketSnapshot(figNumber, (task) => {
       // Bulk lookup is already bounded by its worker pool. Run a stale refresh

@@ -2,7 +2,7 @@ import { scanRequestAccess } from "@/lib/scan-request-access";
 import { after, NextRequest, NextResponse } from "next/server";
 
 import { reportMinifigPricingOutcome } from "@/lib/backend-error-reporting";
-import { identifyNonSet } from "@/lib/brickognize";
+import { BrickognizeUnavailableError, identifyNonSet } from "@/lib/brickognize";
 import { getMonetizationPolicy } from "@/lib/monetization-policy";
 import { resolveMinifigMarketSnapshot } from "@/lib/minifig-market-snapshots";
 import { runMinifigScan, shouldConsumeSingleScan } from "@/lib/minifig-scan-service";
@@ -11,6 +11,7 @@ import { checkFeatureAccess, consumeFeatureUsage } from "@/lib/scan-gate";
 const MAX_CAPTURE_BYTES = 500 * 1024;
 
 export async function POST(req: NextRequest) {
+  const startedAt = performance.now();
   const accessRequest = await scanRequestAccess(req);
   if (accessRequest instanceof NextResponse) return accessRequest;
   const { userId } = accessRequest;
@@ -33,7 +34,9 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    if (userId && getMonetizationPolicy().gates.singleDaily) {
+    // scanRequestAccess already verified Pro on the subscription-only policy.
+    const policy = getMonetizationPolicy();
+    if (userId && policy.version < 7 && policy.gates.singleDaily) {
       const access = await checkFeatureAccess(userId, "single_scan");
       if (!access.allowed) {
         return NextResponse.json({
@@ -46,7 +49,7 @@ export async function POST(req: NextRequest) {
     }
 
     const scan = await runMinifigScan(image, {
-      identify: async () => identifyNonSet(image, { skipRecovery: true }),
+      identify: async () => identifyNonSet(image, { skipRecovery: true, throwOnFailure: true }),
       price: (itemId) => resolveMinifigMarketSnapshot(itemId, (task) => after(task)),
       now: () => performance.now(),
     });
@@ -77,15 +80,20 @@ export async function POST(req: NextRequest) {
       }));
     }
 
-    if (scan.status === "not-found") return NextResponse.json(response);
+    function scanResponse(body: typeof response & { usage?: Awaited<ReturnType<typeof consumeFeatureUsage>>["usage"] }) {
+      const totalMs = Math.round(performance.now() - startedAt);
+      return NextResponse.json(body, { headers: {
+        "Server-Timing": `total;dur=${totalMs}, recognition;dur=${scan.identifyMs}, pricing;dur=${scan.pricingMs}`,
+      } });
+    }
 
-    if (!userId) return NextResponse.json(response);
+    if (scan.status === "not-found" || !userId) return scanResponse(response);
 
     // Recognition succeeded, but BrickLink was temporarily unavailable and no
     // saved price was usable. Keep the identity result useful without charging
     // a single-scan allowance for a result that contains no market data.
     if (!shouldConsumeSingleScan(scan)) {
-      return NextResponse.json(response);
+      return scanResponse(response);
     }
 
     const gate = await consumeFeatureUsage(userId, "single_scan");
@@ -98,8 +106,14 @@ export async function POST(req: NextRequest) {
       }, { status: 402 });
     }
 
-    return NextResponse.json({ ...response, usage: gate.usage });
+    return scanResponse({ ...response, usage: gate.usage });
   } catch (error) {
+    if (error instanceof BrickognizeUnavailableError) {
+      if (error.throttled) {
+        return NextResponse.json({ error: "rate_limited", message: "Too many requests. Please try again shortly." }, { status: 429 });
+      }
+      return NextResponse.json({ error: "recognition_unavailable", message: "Recognition is temporarily unavailable." }, { status: 503 });
+    }
     console.error("[minifig-scan] Failed:", error);
     return NextResponse.json(
       { error: "upstream", message: "Something went wrong. Please try again in a moment." },

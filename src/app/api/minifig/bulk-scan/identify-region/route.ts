@@ -2,6 +2,7 @@ import { scanRequestAccess } from "@/lib/scan-request-access";
 import { NextRequest, NextResponse } from "next/server";
 
 import { reportBulkScanError } from "@/lib/backend-error-reporting";
+import { identityOnlyMinifigLookupPayload, sanitizeMinifigNumber } from "@/lib/minifig-lookup";
 import { lookupBulkMinifigures } from "@/lib/bulk-minifig-lookup";
 import { verifyBulkScanSession } from "@/lib/bulk-scan-session";
 import { BULK_SCAN_RATE_LIMIT, bulkScanRateLimitKey } from "@/lib/bulk-recovery-rate-limit";
@@ -12,6 +13,7 @@ import { supabase } from "@/lib/supabase";
 const MAX_REGION_CROP_BYTES = 500 * 1024;
 
 export async function POST(req: NextRequest) {
+  const startedAt = performance.now();
   const accessRequest = await scanRequestAccess(req);
   if (accessRequest instanceof NextResponse) return accessRequest;
   const { userId } = accessRequest;
@@ -54,41 +56,51 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    const recognitionStart = performance.now();
     const response = await identifyNonSet(image, {
       skipRecovery: true,
       throwOnFailure: true,
       timeoutMilliseconds: 8_000,
     });
+    const recognitionMs = Math.round(performance.now() - recognitionStart);
     const detections = response.detections
       .filter((detection) => detection.item_type === "minifig")
       .slice(0, 1);
-    const identifiers = detections.flatMap((detection) => [
-      detection.id,
-      ...(detection.alternatives ?? []).map((candidate) => candidate.id),
-    ]);
-    const rows = await lookupBulkMinifigures(identifiers, 4, 3);
-    const priced = new Map(
-      rows
-        .filter((row): row is Extract<typeof row, { result: unknown }> => "result" in row)
-        .map((row) => [row.figNumber.toLowerCase(), row.result])
-    );
-    const candidates = detections.flatMap((detection) => [
+    // Confidence and margin are properties of the image, independent of market coverage.
+    const ranked = detections.flatMap((detection) => [
       { id: detection.id, score: detection.score },
       ...(detection.alternatives ?? []),
     ])
-      .filter((candidate, index, all) => all.findIndex((item) => item.id.toLowerCase() === candidate.id.toLowerCase()) === index)
-      .map((candidate) => ({ ...candidate, result: priced.get(candidate.id.toLowerCase()) }))
-      .filter((candidate): candidate is { id: string; score: number; result: NonNullable<typeof candidate.result> } => Boolean(candidate.result))
+      .map(({ id, score }) => ({ id: sanitizeMinifigNumber(id), score }))
+      .filter((candidate): candidate is { id: string; score: number } => !!candidate.id && Number.isFinite(candidate.score))
+      .sort((a, b) => b.score - a.score)
+      .filter((candidate, index, all) => all.findIndex((item) => item.id === candidate.id) === index)
       .slice(0, 3);
 
-    const topScore = candidates[0]?.score ?? 0;
-    const runnerUpScore = candidates[1]?.score ?? null;
+    const topScore = ranked[0]?.score ?? 0;
+    const runnerUpScore = ranked[1]?.score ?? null;
     const accepted = Boolean(
-      candidates[0]
+      ranked[0]
       && topScore >= Number(process.env.BRICKVALUE_BULK_AUTO_ACCEPT_SCORE ?? "0.80")
       && (runnerUpScore === null || topScore - runnerUpScore >= Number(process.env.BRICKVALUE_BULK_AUTO_ACCEPT_MARGIN ?? "0.08"))
     );
+    // New clients enrich alternatives on demand when the collector opens review.
+    const deferAlternatives = formData.get("priceAlternatives") === "on_review";
+    const pricingStart = performance.now();
+    const candidates = await Promise.all(ranked.map(async (candidate, index) => {
+      if (deferAlternatives && index > 0) {
+        return { ...candidate, result: identityOnlyMinifigLookupPayload(candidate.id) };
+      }
+      try {
+        const [row] = await lookupBulkMinifigures([candidate.id]);
+        if (row?.result) return { ...candidate, result: row.result };
+      } catch (error) {
+        await reportBulkScanError(error, requestErrorContext(req, 502, claims.scanSource, claims.regionIds.length));
+      }
+      return { ...candidate, result: identityOnlyMinifigLookupPayload(candidate.id) };
+    }));
 
+    const pricingMs = Math.round(performance.now() - pricingStart);
     let usage: Awaited<ReturnType<typeof consumeFeatureUsage>>["usage"] | undefined;
     if (candidates.length && userId) {
       const gate = await authorizeBulkScan(userId, sessionToken, claims.expiresAt);
@@ -102,14 +114,21 @@ export async function POST(req: NextRequest) {
       usage = gate.usage;
     }
 
+    const totalMs = Math.round(performance.now() - startedAt);
     return NextResponse.json({
       regionId,
       status: accepted ? "matched" : candidates.length ? "review" : "unresolved",
       candidates,
       usage,
-    });
+      timings: { identification_ms: recognitionMs, pricing_ms: pricingMs, total_ms: totalMs },
+    }, { headers: {
+      "Server-Timing": `total;dur=${totalMs}, recognition;dur=${recognitionMs}, pricing;dur=${pricingMs}`,
+    } });
   } catch (error) {
     if (error instanceof BrickognizeUnavailableError) {
+      if (error.throttled) {
+        return NextResponse.json({ error: "rate_limited", message: "Too many requests. Please try again shortly." }, { status: 429 });
+      }
       await reportBulkScanError(error, requestErrorContext(req, 502, claims.scanSource, claims.regionIds.length));
       return NextResponse.json({ error: "upstream", message: "Recognition is temporarily unavailable." }, { status: 502 });
     }
