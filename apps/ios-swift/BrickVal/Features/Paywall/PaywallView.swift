@@ -311,7 +311,7 @@ struct PaywallView: View {
     private var isLatin: Bool { locale.language.script == .latin }
 }
 
-private struct PaywallButtonStyle: ButtonStyle {
+struct PaywallButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
@@ -333,7 +333,7 @@ private struct PaywallButtonStyle: ButtonStyle {
     }
 }
 
-private struct PaywallBackdrop: View {
+struct PaywallBackdrop: View {
     var body: some View {
         GeometryReader { proxy in
             let scale = proxy.size.width / 390

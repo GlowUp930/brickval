@@ -2,6 +2,13 @@ import XCTest
 
 @MainActor
 final class ScannerProcessingLayoutUITests: XCTestCase {
+    private func closePaywall(in app: XCUIApplication) {
+        let close = app.buttons["paywall.close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 15), "The access screen opens the paywall by itself")
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+    }
+
     // Smoke coverage for the diagnostic lifecycle hooks, not a reproduction
     // of the iOS 17 production hang recorded in BRICKVAL-12.
     func testHardAccessSignInRemainsResponsive() {
@@ -9,11 +16,13 @@ final class ScannerProcessingLayoutUITests: XCTestCase {
         app.launchArguments = ["-showHardAccessDemo", "-brickval_language_override", "en"]
         app.launch()
 
-        let signIn = app.buttons["Sign in to upgrade"]
+        closePaywall(in: app)
+        let signIn = app.buttons["hardAccess.signIn"]
         guard signIn.waitForExistence(timeout: 10) else {
             XCTFail("Expected signed-out subscription gate")
             return
         }
+        for _ in 0..<3 where !signIn.isHittable { app.swipeUp() }
         signIn.tap()
         let identifier = app.descendants(matching: .any)
             .matching(identifier: "clerk.auth.start.identifier").firstMatch
@@ -104,8 +113,9 @@ final class ScannerProcessingLayoutUITests: XCTestCase {
 
         let getStarted = app.buttons["onboarding.getStarted"]
         XCTAssertTrue(getStarted.waitForExistence(timeout: 10))
-        XCTAssertFalse(app.buttons["Sign in to upgrade"].exists)
+        XCTAssertFalse(app.buttons["hardAccess.viewProOptions"].exists)
         getStarted.tap()
+        answerQuestions(in: app)
         let guess = app.buttons["lot.guess.2"]
         XCTAssertTrue(guess.waitForExistence(timeout: 4))
         func captureLot(_ name: String) {
@@ -124,19 +134,23 @@ final class ScannerProcessingLayoutUITests: XCTestCase {
         XCTAssertFalse(app.tabBars.firstMatch.exists)
         captureLot("Sample results")
         app.buttons["lot.continue"].tap()
+        finishStory(in: app)
         XCTAssertTrue(app.buttons["personal.camera"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["personal.library"].exists)
         XCTAssertFalse(app.tabBars.firstMatch.exists)
         XCTAssertFalse(app.buttons["personal.pro"].exists)
         XCTAssertEqual(app.buttons["personal.camera"].label, "Scan")
         app.buttons["personal.camera"].tap()
-        XCTAssertTrue(app.otherElements["bulkPreview.locked"].waitForExistence(timeout: 20))
-        // The Pro offer opens by itself after the preview.
+        XCTAssertTrue(app.buttons["bulkPreview.unlock"].waitForExistence(timeout: 30))
+        // The offer waits for a tap; nothing moves on by itself.
         let closeOffer = app.buttons["paywall.close"]
+        XCTAssertFalse(closeOffer.waitForExistence(timeout: 6))
+        captureLot("Locked preview")
+        app.buttons["bulkPreview.unlock"].tap()
         XCTAssertTrue(closeOffer.waitForExistence(timeout: 20))
         closeOffer.tap()
 
-        let upgrade = app.buttons["Sign in to upgrade"]
+        let upgrade = app.buttons["hardAccess.viewProOptions"]
         XCTAssertTrue(upgrade.waitForExistence(timeout: 15))
         XCTAssertFalse(app.tabBars.firstMatch.exists)
         XCTAssertFalse(getStarted.exists)
@@ -149,21 +163,147 @@ final class ScannerProcessingLayoutUITests: XCTestCase {
         app.terminate()
         app.launchArguments.removeFirst(2)
         app.launch()
+        closePaywall(in: app)
         XCTAssertTrue(upgrade.waitForExistence(timeout: 15))
         XCTAssertFalse(getStarted.exists)
         XCTAssertFalse(app.buttons["Get Started"].exists)
 
-        for _ in 0..<3 where !replay.isHittable { app.swipeUp() }
-        XCTAssertTrue(replay.isHittable)
-        replay.tap()
-        XCTAssertTrue(getStarted.waitForExistence(timeout: 5))
-        getStarted.tap()
-        let next = app.buttons["onboarding.detailContinue"]
-        for _ in 0..<3 {
-            XCTAssertTrue(next.waitForExistence(timeout: 4))
+    }
+
+    /// Every answer leads somewhere, Back retraces the steps, and the last slide is a real result.
+    func testOnboardingStoryFollowsTheAnswersAndGoesBack() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-showOnboardingDemo", "-testPersonalLot", "-brickval_language_override", "en"]
+        app.launch()
+        func capture(_ name: String) {
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = name
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+        let back = app.buttons["onboarding.back"]
+        XCTAssertTrue(app.buttons["onboarding.getStarted"].waitForExistence(timeout: 10))
+        app.buttons["onboarding.getStarted"].tap()
+        XCTAssertTrue(app.buttons["goal.catalog"].waitForExistence(timeout: 4))
+        for goal in ["catalog", "old_box", "deal_check", "resell"] {
+            XCTAssertTrue(app.buttons["goal.\(goal)"].isHittable)
+        }
+        capture("Goal")
+        app.buttons["goal.deal_check"].tap()
+        XCTAssertTrue(app.staticTexts["Find the good one before anyone else"].waitForExistence(timeout: 4))
+        capture("Personal, deal hunter")
+
+        // A second thought changes the whole screen.
+        back.tap()
+        XCTAssertTrue(app.buttons["goal.resell"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["goal.deal_check"].isSelected)
+        app.buttons["goal.resell"].tap()
+        XCTAssertTrue(app.staticTexts["Know the price before you deal"].waitForExistence(timeout: 4))
+        capture("Personal, reseller")
+        app.buttons["personal.continue"].tap()
+
+        XCTAssertTrue(app.buttons["method.listings"].waitForExistence(timeout: 4))
+        capture("Method")
+        app.buttons["method.listings"].tap()
+        XCTAssertTrue(app.staticTexts["Listings are hopes, not sales"].waitForExistence(timeout: 4))
+        capture("Answer, listings")
+        app.buttons["answer.continue"].tap()
+
+        XCTAssertTrue(app.buttons["lot.guess.2"].waitForExistence(timeout: 4))
+        app.buttons["lot.guess.2"].tap()
+        XCTAssertTrue(app.buttons["lot.continue"].waitForExistence(timeout: 14))
+        app.buttons["lot.continue"].tap()
+
+        XCTAssertTrue(app.staticTexts["You do the selling.\nWe’ll check the prices."].waitForExistence(timeout: 4))
+        // The result is still there when someone looks back.
+        back.tap()
+        XCTAssertTrue(app.buttons["lot.continue"].waitForExistence(timeout: 2))
+        app.buttons["lot.continue"].tap()
+        XCTAssertTrue(app.buttons["timeSaved.continue"].waitForExistence(timeout: 4))
+        Thread.sleep(forTimeInterval: 4)
+        capture("Time saved")
+        app.buttons["timeSaved.continue"].tap()
+
+        let next = app.buttons["marketData.continue"]
+        XCTAssertTrue(next.waitForExistence(timeout: 4))
+        XCTAssertEqual(next.label, "Next")
+        capture("Slide 1")
+        app.staticTexts["What LEGO really sold for"].swipeLeft()
+        XCTAssertTrue(app.descendants(matching: .any)["Slide 2 of 3"].waitForExistence(timeout: 3))
+        capture("Slide 2")
+        next.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["Slide 3 of 3"].waitForExistence(timeout: 3))
+        XCTAssertEqual(next.label, "Continue")
+        capture("Slide 3")
+        back.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["Slide 2 of 3"].waitForExistence(timeout: 3))
+        next.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["Slide 3 of 3"].waitForExistence(timeout: 3))
+        next.tap()
+        XCTAssertTrue(app.buttons["personal.camera"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["onboarding.skip"].isHittable)
+        capture("Scan yours")
+        back.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["Slide 3 of 3"].waitForExistence(timeout: 3))
+        // The slide itself, not only the dots.
+        XCTAssertTrue(app.staticTexts["Look up a LEGO set"].isHittable)
+        capture("Back to slide 3")
+    }
+
+    /// From the goal question to the guess.
+    private func answerQuestions(in app: XCUIApplication) {
+        for button in ["goal.catalog", "personal.continue", "method.guess", "answer.continue"] {
+            XCTAssertTrue(app.buttons[button].waitForExistence(timeout: 4), button)
+            app.buttons[button].tap()
+        }
+    }
+
+    /// From the time-saved screen to the scan step.
+    private func finishStory(in app: XCUIApplication) {
+        XCTAssertTrue(app.buttons["timeSaved.continue"].waitForExistence(timeout: 4))
+        app.buttons["timeSaved.continue"].tap()
+        let next = app.buttons["marketData.continue"]
+        XCTAssertTrue(next.waitForExistence(timeout: 4))
+        for slide in 1...3 {
+            XCTAssertTrue(app.descendants(matching: .any)["Slide \(slide) of 3"].waitForExistence(timeout: 3))
             next.tap()
         }
-        XCTAssertTrue(upgrade.waitForExistence(timeout: 5))
+    }
+
+    func testReplayTourShowsTheNewOnboardingAndReturnsToTheGate() {
+        let app = XCUIApplication()
+        // Someone who finished onboarding in an earlier version and then updated.
+        app.launchArguments = ["-has_completed_onboarding", "YES", "-testPersonalLot", "-brickval_language_override", "en"]
+        app.launch()
+        closePaywall(in: app)
+        let replay = app.buttons["hardAccess.showOnboarding"]
+        XCTAssertTrue(replay.waitForExistence(timeout: 15))
+        for _ in 0..<3 where !replay.isHittable { app.swipeUp() }
+        replay.tap()
+        let getStarted = app.buttons["onboarding.getStarted"]
+        XCTAssertTrue(getStarted.waitForExistence(timeout: 5))
+        getStarted.tap()
+        XCTAssertTrue(app.buttons["goal.catalog"].waitForExistence(timeout: 4))
+        app.buttons["onboarding.skip"].tap()
+        XCTAssertTrue(app.buttons["personal.skip"].waitForExistence(timeout: 5))
+        app.buttons["personal.skip"].tap()
+        closePaywall(in: app)
+        XCTAssertTrue(app.buttons["hardAccess.viewProOptions"].waitForExistence(timeout: 10))
+    }
+
+    func testGetStartedRespondsAcrossItsWholeWidth() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-showOnboardingDemo", "-brickval_language_override", "en"]
+        let getStarted = app.buttons["onboarding.getStarted"]
+        // Points inside the black shape but away from the words, measured from the screen edge.
+        for x in [40.0, -40.0] {
+            app.launch()
+            XCTAssertTrue(getStarted.waitForExistence(timeout: 10))
+            app.coordinate(withNormalizedOffset: CGVector(dx: x > 0 ? 0 : 1, dy: 0))
+                .withOffset(CGVector(dx: x, dy: getStarted.frame.midY))
+                .tap()
+            XCTAssertTrue(app.buttons["goal.catalog"].waitForExistence(timeout: 4), "No response \(x) pt from the screen edge")
+        }
     }
 
     func testPersonalLotPreviewReachesHardGate() {
@@ -172,19 +312,40 @@ final class ScannerProcessingLayoutUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["onboarding.getStarted"].waitForExistence(timeout: 10))
         app.buttons["onboarding.getStarted"].tap()
-        app.buttons["lot.guess.0"].tap()
-        XCTAssertTrue(app.buttons["lot.continue"].waitForExistence(timeout: 14))
-        app.buttons["lot.continue"].tap()
+        XCTAssertTrue(app.buttons["onboarding.skip"].waitForExistence(timeout: 4))
+        app.buttons["onboarding.skip"].tap()
         XCTAssertTrue(app.buttons["personal.camera"].waitForExistence(timeout: 5))
         app.buttons["personal.camera"].tap()
-        XCTAssertTrue(app.otherElements["bulkPreview.locked"].waitForExistence(timeout: 20))
+        let unlock = app.buttons["bulkPreview.unlock"]
+        XCTAssertTrue(unlock.waitForExistence(timeout: 30))
         XCTAssertFalse(app.buttons["bulkPreview.upgrade"].exists)
-        // The Pro offer opens by itself after the preview.
+        XCTAssertFalse(app.buttons["onboarding.back"].exists)
+        unlock.tap()
         let closeOffer = app.buttons["paywall.close"]
         XCTAssertTrue(closeOffer.waitForExistence(timeout: 20))
         closeOffer.tap()
-        XCTAssertTrue(app.buttons["Sign in to upgrade"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["hardAccess.viewProOptions"].waitForExistence(timeout: 15))
         XCTAssertFalse(app.tabBars.firstMatch.exists)
+    }
+
+    func testClosingTheLockedPreviewReturnsToTheScanStep() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-has_completed_onboarding", "NO", "-testPersonalLot", "-brickval_language_override", "en"]
+        app.launch()
+        XCTAssertTrue(app.buttons["onboarding.getStarted"].waitForExistence(timeout: 10))
+        app.buttons["onboarding.getStarted"].tap()
+        XCTAssertTrue(app.buttons["onboarding.skip"].waitForExistence(timeout: 4))
+        app.buttons["onboarding.skip"].tap()
+        XCTAssertTrue(app.buttons["personal.camera"].waitForExistence(timeout: 5))
+        app.buttons["personal.camera"].tap()
+        let unlock = app.buttons["bulkPreview.unlock"]
+        XCTAssertTrue(unlock.waitForExistence(timeout: 30))
+        XCTAssertFalse(app.buttons["personal.camera"].exists)
+        app.buttons["Close"].tap()
+        XCTAssertTrue(unlock.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["personal.camera"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["personal.camera"].isEnabled)
+        XCTAssertFalse(app.buttons["paywall.close"].waitForExistence(timeout: 3))
     }
 
     func testPersonalScanCanBeSkippedWithoutAMinifigure() {
@@ -193,9 +354,8 @@ final class ScannerProcessingLayoutUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["onboarding.getStarted"].waitForExistence(timeout: 10))
         app.buttons["onboarding.getStarted"].tap()
-        app.buttons["lot.guess.0"].tap()
-        XCTAssertTrue(app.buttons["lot.continue"].waitForExistence(timeout: 14))
-        app.buttons["lot.continue"].tap()
+        XCTAssertTrue(app.buttons["onboarding.skip"].waitForExistence(timeout: 4))
+        app.buttons["onboarding.skip"].tap()
         let skip = app.buttons["personal.skip"]
         XCTAssertTrue(skip.waitForExistence(timeout: 5))
         XCTAssertEqual(skip.label, "Skip for now")
@@ -205,9 +365,9 @@ final class ScannerProcessingLayoutUITests: XCTestCase {
         shot.lifetime = .keepAlways
         add(shot)
         skip.tap()
-        XCTAssertTrue(app.buttons["Sign in to upgrade"].waitForExistence(timeout: 10))
+        closePaywall(in: app)
+        XCTAssertTrue(app.buttons["hardAccess.viewProOptions"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["personal.camera"].exists)
-        XCTAssertFalse(app.buttons["paywall.close"].exists)
     }
 
     func testOnboardingGetStartedRespondsWithoutStartupDelay() {
@@ -221,12 +381,13 @@ final class ScannerProcessingLayoutUITests: XCTestCase {
 
         XCTAssertTrue(app.buttons["onboarding.restore"].exists)
         getStarted.tap()
+        answerQuestions(in: app)
         XCTAssertTrue(app.buttons["lot.guess.0"].waitForExistence(timeout: 4))
         XCTAssertTrue(app.buttons["lot.guess.2"].exists)
         XCTAssertFalse(app.buttons["lot.skip"].exists)
         XCTAssertFalse(app.buttons["Scan"].exists)
         XCTAssertTrue(app.staticTexts["lot.source"].label.contains("BrickLink"))
-        XCTAssertFalse(app.buttons["Sign in to upgrade"].exists)
+        XCTAssertFalse(app.buttons["hardAccess.viewProOptions"].exists)
         XCTAssertFalse(app.buttons["onboarding.account.skip"].exists)
         XCTAssertFalse(app.buttons["onboarding.detailContinue"].exists)
         XCTAssertFalse(app.tabBars.firstMatch.exists)
@@ -789,8 +950,8 @@ final class ScannerProcessingLayoutUITests: XCTestCase {
         app.launchArguments = ["-showHardAccessDemo", "-brickval_language_override", "en"]
         app.launch()
 
-        XCTAssertTrue(app.staticTexts["Scan with BrickValue Pro"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Sign in to upgrade"].exists || app.buttons["Subscribe"].exists)
+        closePaywall(in: app)
+        XCTAssertTrue(app.buttons["hardAccess.viewProOptions"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Invite 3 friends"].exists)
         XCTAssertFalse(app.buttons["bulkPreview.refer"].exists)
         XCTAssertFalse(app.tabBars.firstMatch.exists)

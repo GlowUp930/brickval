@@ -52,6 +52,7 @@ struct BulkFocusOverlay: View, Animatable {
     let accent: Color
     let isScanning: Bool
     var beamProgress: Double?
+    var dim = 0.70
     let callout: BulkFocusCallout?
     let persistentCallouts: [BulkFocusCallout]
 
@@ -62,6 +63,7 @@ struct BulkFocusOverlay: View, Animatable {
         accent: Color,
         isScanning: Bool = false,
         beamProgress: Double? = nil,
+        dim: Double = 0.70,
         callout: BulkFocusCallout? = nil,
         persistentCallouts: [BulkFocusCallout] = []
     ) {
@@ -71,6 +73,7 @@ struct BulkFocusOverlay: View, Animatable {
         self.accent = accent
         self.isScanning = isScanning
         self.beamProgress = beamProgress
+        self.dim = dim
         self.callout = callout
         self.persistentCallouts = persistentCallouts
     }
@@ -89,7 +92,7 @@ struct BulkFocusOverlay: View, Animatable {
         } else {
             ZStack {
                 if !regions.isEmpty {
-                    Color.black.opacity(0.70)
+                    Color.black.opacity(dim)
                         .mask {
                             ZStack {
                                 Rectangle().fill(.white)

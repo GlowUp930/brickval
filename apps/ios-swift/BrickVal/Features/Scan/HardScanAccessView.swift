@@ -28,18 +28,23 @@ struct HardScanAccessView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showAccount = false
     @State private var contentVisible = false
+    // Closing the paywall makes this screen appear again, which must not reopen it.
+    @State private var hasOpenedPaywall = false
     var onShowOnboarding: (() -> Void)? = nil
 
     var body: some View {
         ZStack {
-            BrickValStyle.Primitive.black
-                .ignoresSafeArea()
+            if shouldShowExistingFreeExplainer {
+                BrickValStyle.Primitive.black.ignoresSafeArea()
+            } else {
+                PaywallBackdrop().ignoresSafeArea()
+            }
 
             GeometryReader { proxy in
                 let isCompact = proxy.size.height < 820
                 let isShowingExistingFreeExplainer = shouldShowExistingFreeExplainer
                 let topPadding = isCompact ? BrickValStyle.Primitive.space8 : BrickValStyle.Primitive.space24
-                let bottomPadding = isShowingExistingFreeExplainer ? BrickValStyle.Primitive.space24 : 128.0
+                let bottomPadding = BrickValStyle.Primitive.space24
 
                 ScrollView {
                     VStack(spacing: 0) {
@@ -89,11 +94,14 @@ struct HardScanAccessView: View {
         .onAppear { coordinator?.hangDiagnostics.record(.accessGate, .appeared) }
         .onDisappear { coordinator?.hangDiagnostics.record(.accessGate, .disappeared) }
         .task {
-            reveal()
-            guard monetization.pendingScanPaywall else { return }
+            let source = monetization.pendingScanPaywall ? "onboarding_personal_scan" : "access_gate"
             monetization.pendingScanPaywall = false
-            guard !entitlements.isPro, !shouldShowExistingFreeExplainer else { return }
-            presentPaywall(source: "onboarding_personal_scan")
+            if !hasOpenedPaywall && !entitlements.isPro && !shouldShowExistingFreeExplainer {
+                // The offer rises over a plain background; this screen fills in behind it.
+                presentPaywall(source: source)
+                try? await Task.sleep(for: .milliseconds(700))
+            }
+            reveal()
         }
     }
 
@@ -101,12 +109,19 @@ struct HardScanAccessView: View {
         monetization.shouldPresentExistingFreeUserExplainer && !entitlements.isPro
     }
 
+    /// What stays on screen after the paywall is closed.
     private func hardAccessContent(isCompact: Bool) -> some View {
-        VStack(spacing: isCompact ? BrickValStyle.Primitive.space12 : BrickValStyle.Primitive.space24) {
-            hero(isCompact: isCompact)
-            benefits(isCompact: isCompact)
-            actions(isCompact: isCompact)
+        VStack(spacing: isCompact ? BrickValStyle.Primitive.space12 : BrickValStyle.Primitive.space16) {
+            PaywallSlabStage()
+                .frame(height: isCompact ? 280 : 360)
+            Text(entitlements.isPro ? "BrickValue Pro is active" : "Know the rare one, without guessing")
+                .font(.system(isCompact ? .title : .largeTitle, weight: .heavy))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            actions
         }
+        .foregroundStyle(PaywallStyle.text)
     }
 
     private func existingFreeExplainer(isCompact: Bool) -> some View {
@@ -206,138 +221,70 @@ struct HardScanAccessView: View {
 
     private func viewProOptions() {
         monetization.markExistingFreeUserExplainerPresented()
-        if coordinator?.clerk?.user == nil {
-            presentAccount()
-        } else {
-            presentPaywall(source: "existing_free_access_explainer")
-        }
+        presentPaywall(source: "existing_free_access_explainer")
     }
 
-    private func hero(isCompact: Bool) -> some View {
-        VStack(spacing: isCompact ? BrickValStyle.Primitive.space8 : BrickValStyle.Primitive.space16) {
-            ZStack(alignment: .bottomTrailing) {
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .fill(BrickValStyle.Semantic.builderYellow)
-                    .frame(width: isCompact ? 128 : 172, height: isCompact ? 128 : 172)
-
-                Image("AvatarClassicSpace")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: isCompact ? 138 : 184, height: isCompact ? 138 : 184)
-                    .accessibilityHidden(true)
-
-                ProBadge(state: entitlements.isPro ? .active : .requiresPro, compact: false)
-                    .padding(BrickValStyle.Primitive.space12)
-            }
-
-            VStack(spacing: BrickValStyle.Primitive.space8) {
-                Text("Scan with BrickValue Pro")
-                    .font(.system(isCompact ? .title : .largeTitle, design: .rounded, weight: .black))
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.white)
-
-                Text("Unlock automatic and bulk scanning, plus unlimited collection space with Pro.")
-                    .font(isCompact ? .body : .title3)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.white.opacity(0.72))
-            }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
-    }
-
-    private func benefits(isCompact: Bool) -> some View {
+    private var actions: some View {
         VStack(spacing: 0) {
-            benefit("Automatic minifigure scanning", icon: "viewfinder", isCompact: isCompact)
-            Divider().overlay(.white.opacity(0.12))
-            benefit("Bulk scanning for multiple figures", icon: "square.stack.3d.up", isCompact: isCompact)
-            Divider().overlay(.white.opacity(0.12))
-            benefit("Unlimited collection items", icon: "shippingbox", isCompact: isCompact)
-        }
-        .padding(.horizontal, BrickValStyle.Primitive.space16)
-        .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-    }
-
-    private func actions(isCompact: Bool) -> some View {
-        VStack(spacing: isCompact ? BrickValStyle.Primitive.space8 : BrickValStyle.Primitive.space12) {
             Button {
-                if coordinator?.clerk?.user == nil {
-                    presentAccount()
-                } else {
-                    presentPaywall(source: "scanner_gate")
-                }
+                if entitlements.isPro { presentAccount() } else { presentPaywall(source: "scanner_gate") }
             } label: {
-                Text(coordinator?.clerk?.user == nil
-                     ? (entitlements.isPro ? "Sign in to continue" : "Sign in to upgrade") : "Subscribe")
-                    .font(.headline.weight(.bold))
-                    .foregroundStyle(.black)
-                    .frame(maxWidth: .infinity, minHeight: isCompact ? 50 : 56)
-                    .background(BrickValStyle.Semantic.builderYellow, in: Capsule())
+                Text(entitlements.isPro ? "Sign in to continue" : "View Pro options")
+                    .font(.headline.weight(.heavy))
+                    .foregroundStyle(PaywallStyle.ink)
+                    .frame(maxWidth: .infinity, minHeight: 58)
             }
-
-            if monetization.offerCodesEnabled {
-                Button {
-                    coordinator?.requestOfferCodeRedemption()
-                } label: {
-                    Label("Redeem offer code", systemImage: "ticket")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                }
-                .disabled(coordinator?.isOfferCodeRedemptionBusy == true)
-
-                OfferCodeRedemptionStatusView(
-                    state: coordinator?.offerCodeRedemptionState ?? .idle,
-                    onCheckAccess: {
-                        Task { await coordinator?.checkOfferCodeAccess() }
-                    }
-                )
-            }
+            .buttonStyle(PaywallButtonStyle())
+            .accessibilityIdentifier("hardAccess.viewProOptions")
+            .padding(.bottom, BrickValStyle.Primitive.space8)
 
             if coordinator?.clerk?.user != nil {
                 Button("Manage Account") { presentAccount() }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .frame(minHeight: 44)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            } else if !entitlements.isPro {
+                Button { presentAccount() } label: {
+                    ViewThatFits {
+                        HStack(spacing: 4) { signInWords }
+                        VStack(spacing: 2) { signInWords }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("hardAccess.signIn")
             }
 
             PurchaseRestoreButton()
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.white)
-            .frame(minHeight: 44)
+                .frame(maxWidth: .infinity, minHeight: 44)
+
+            if monetization.offerCodesEnabled {
+                Button("Redeem offer code") { coordinator?.requestOfferCodeRedemption() }
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .disabled(coordinator?.isOfferCodeRedemptionBusy == true)
+
+                OfferCodeRedemptionStatusView(
+                    state: coordinator?.offerCodeRedemptionState ?? .idle,
+                    onCheckAccess: { Task { await coordinator?.checkOfferCodeAccess() } }
+                )
+            }
 
             if let onShowOnboarding {
                 Button("Replay app tour", action: onShowOnboarding)
-                    .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.72))
-                    .frame(minHeight: 44)
+                    .frame(maxWidth: .infinity, minHeight: 44)
                     .accessibilityIdentifier("hardAccess.showOnboarding")
             }
-
-            if !isCompact {
-                Text("The App Store paywall shows the full renewal price and any trial terms before you confirm.")
-                    .font(.caption)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.white.opacity(0.58))
-            }
         }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(PaywallStyle.secondaryText)
     }
 
-    private func benefit(_ title: LocalizedStringResource, icon: String, isCompact: Bool) -> some View {
-        Label {
-            Text(title)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(.white)
-        } icon: {
-            Image(systemName: icon)
-                .font(.headline)
-                .foregroundStyle(BrickValStyle.Semantic.builderYellow)
-                .frame(width: 28)
-        }
-        .frame(maxWidth: .infinity, minHeight: isCompact ? 44 : 54, alignment: .leading)
+    @ViewBuilder private var signInWords: some View {
+        Text("Already have an account?")
+        Text("Sign In").foregroundStyle(PaywallStyle.text).underline()
     }
 
     private func presentPaywall(source: String) {
+        hasOpenedPaywall = true
         coordinator?.presentUpgrade(
             placement: .onboardingHardAccess,
             params: [

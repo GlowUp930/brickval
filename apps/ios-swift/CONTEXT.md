@@ -1,5 +1,73 @@
 # BrickVal Native iOS Context
 
+## Version 1.17 (202): new onboarding, "flow C" — 2026-12-27
+
+First launch and Replay app tour now show a longer story built from the approved
+design. The order is in `OnboardingStep`: video, goal, personal, method, answer,
+lot, timeSaved, marketData, personalScan, then account and referral.
+
+- `PrimaryGoal` has a fourth answer, `old_box`. The answer picks the character,
+  the personal screen and the headline word ("You do the collecting…"). All of
+  that text is in `OnboardingFlow.swift`.
+- Screens are white with black buttons, like Welcome. Only `personal`,
+  `timeSaved` and the paywall are coloured (`OnboardingStep.isColoured`).
+- `OnboardingStage` draws the character once and moves it between screens. The
+  screens only leave room for it with `onboardingAnchor`.
+- `marketData` slide 3 draws the real `ScanResultView` through its `sample`
+  initialiser, with `LookupResult.sampleSet`. The prices are examples and say so.
+- "60x faster" is an estimate: a minute per figure by hand against a minute per
+  photo of 60. There is no usage data behind it, so keep the "Our estimate" line.
+- Skip goes to the scan step, not to the end. Back works on every step.
+- The locked preview no longer opens the offer by itself. People tap "Unlock
+  names and prices" (`bulkPreview.unlock`).
+- Step analytics now include the goal and the pricing answer.
+- `OnboardingPage.swift` and `OnboardingPageView.swift` belong to the older
+  walkthrough and are unused.
+- The Hindi, Arabic, Japanese and other translations were not checked by native
+  speakers.
+
+## Paywall on the access screen (in build 202) — 2026-12-25
+
+Build 201 still showed the old upgrade screen to anyone who updated. Updating
+keeps onboarding marked as finished, so they landed on `HardScanAccessView`. Its
+main button led to sign-in, and the native paywall opened by itself only after an
+onboarding scan.
+
+- The access screen now opens the native paywall by itself for everyone without
+  Pro, once each time the screen is entered. `hasOpenedPaywall` stops it reopening
+  when it is closed: closing a UIKit full-screen cover runs `.task` again.
+- The screen behind it uses the paywall's backdrop, card and headline. View Pro
+  options opens the paywall again.
+- Signing in is no longer required before buying. This replaces the sign-in-first
+  order in `docs/audits/2026-10-18-hard-paywall.md`.
+- If someone buys signed out and then signs in to an account without Pro,
+  `AppSDKCoordinator` asks RevenueCat to sync the purchase to that account. This
+  has not been tested with a real purchase.
+
+## Version 1.17 (201): onboarding polish — 2026-12-25
+
+Build 201 replaces 200. People who updated to 1.17 still saw the old
+walkthrough, because updating keeps onboarding marked as finished and Replay app
+tour opened the three older screens. Replay now shows the same flow as a first
+launch. The older screens and the `-showOnboardingDetailsDemo` argument are gone;
+their images and translations are still in the catalogs but unused.
+
+Onboarding changes:
+
+- Get Started responds across its whole width. Its size was set outside the
+  button, so only the words took taps. Sign In and the invite-code Skip had the
+  same fault.
+- Every step now fades into the next. Leaving screens used to vanish because
+  SwiftUI drew them under an opaque backdrop in the same `ZStack`; the backdrop is
+  now a `.background`. Keep it there.
+- The scan step is dark, to match the reveal before it and the results after it.
+  The captured photo stays in place while the preview is prepared.
+- The locked preview is shown inside the scan step instead of as a full-screen
+  cover, so it fades into the Pro offer and no longer returns to the scan step.
+  `BulkScanResultsView.close()` handles both cases.
+- A Pro member who replays the tour goes back to the app without an offer.
+- Reduce Motion replaces the movement with short fades.
+
 ## Version 1.17 (200): native paywall — 2026-12-25
 
 Version 1.16 went live on the App Store on 24 December, so this work ships as
@@ -24,7 +92,7 @@ CODE_SIGN_IDENTITY="Apple Development" PROVISIONING_PROFILE_SPECIFIER=` with
 `-allowProvisioningUpdates`. The export used `method` `app-store-connect`,
 `destination` `upload` and `signingStyle` `automatic`.
 
-Three fixes landed after that upload and are not in build 200:
+Three fixes landed after that upload. They are in build 201, not 200:
 
 - The onboarding preview screen has a "Skip for now" button, so someone without
   a minifigure photo can go on.
@@ -32,9 +100,6 @@ Three fixes landed after that upload and are not in build 200:
   collection from the phone. Clerk signs the user out before it reports the
   deletion, so the app remembers the last signed-in collection.
 - Retrying failed figures no longer counts as a second bulk scan.
-
-They need a new build before App Review.
-
 
 ## Local build 1.16 (199) — 2026-12-24
 

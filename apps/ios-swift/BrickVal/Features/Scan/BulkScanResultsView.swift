@@ -127,9 +127,12 @@ struct BulkScanResultsView: View {
 
     var body: some View {
         ZStack {
-            canvas.ignoresSafeArea()
+            (onboardingPreviewFinished == nil ? canvas : .white).ignoresSafeArea()
 
-            if presentation.accessMode == .lockedPreview {
+            if let onboardingPreviewFinished {
+                onboardingPreviewLayout(unlock: onboardingPreviewFinished)
+                    .zIndex(1)
+            } else if presentation.accessMode == .lockedPreview {
                 lockedPreviewLayout
                     .zIndex(1)
             } else {
@@ -153,7 +156,7 @@ struct BulkScanResultsView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(onboardingPreviewFinished == nil ? .dark : .light)
         .presentationDragIndicator(.hidden)
         .presentationBackground(canvas)
         .interactiveDismissDisabled(isSaving)
@@ -320,6 +323,80 @@ struct BulkScanResultsView: View {
         .background(.black)
     }
 
+    /// The onboarding version: white like the screens before it, and nothing moves on by itself.
+    private func onboardingPreviewLayout(unlock: @escaping () -> Void) -> some View {
+        OnboardingScreen { _ in
+            VStack(spacing: 14) {
+                OnboardingTitle(text: "\(presentation.regions.count) figures found", subtitle: "Names and prices are locked.")
+                    .padding(.trailing, 40)
+                photoResults(immersive: false)
+                    .aspectRatio(capturedImage?.size ?? CGSize(width: 3, height: 4), contentMode: .fit)
+                    .frame(minHeight: 220, idealHeight: 220, maxHeight: .infinity)
+                    // Larger lock marks would cover the figures they belong to.
+                    .dynamicTypeSize(...DynamicTypeSize.large)
+                ScrollView(.horizontal) {
+                    LazyHStack(spacing: 8) {
+                        ForEach(revealSession.entries) { onboardingPreviewCard($0) }
+                    }
+                    .padding(.horizontal, 24)
+                }
+                .scrollIndicators(.hidden)
+                .frame(height: 88)
+                .padding(.horizontal, -24)
+                .accessibilityLabel("Locked bulk scan results")
+                .accessibilityIdentifier("bulkPreview.placeholderRail")
+            }
+        } footer: {
+            OnboardingActionButton(title: "Unlock names and prices", action: unlock)
+                .accessibilityIdentifier("bulkPreview.unlock")
+        }
+        .foregroundStyle(.black)
+        .overlay(alignment: .topTrailing) {
+            Button("Close", systemImage: "xmark", action: close)
+                .labelStyle(.iconOnly)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.black)
+                .frame(width: 44, height: 44)
+                .background(Color(onboardingHex: 0xECECF1), in: .circle)
+                .padding(.trailing, 14)
+                .accessibilityHint("Closes this preview without saving the photo")
+        }
+    }
+
+    private func onboardingPreviewCard(_ entry: BulkRevealEntry) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 6) {
+                Image(systemName: "lock.fill").font(.system(size: 12))
+                Text("Figure \(entry.spatialNumber)").font(.system(size: 13, weight: .bold))
+            }
+            onboardingPreviewValue("Name", width: 58, color: OnboardingPalette.grey)
+            onboardingPreviewValue("Price", width: 40, color: Color(onboardingHex: 0x18A565))
+        }
+        .lineLimit(1)
+        .padding(.horizontal, 12)
+        .frame(width: 132, height: 88, alignment: .leading)
+        .background(OnboardingPalette.fill, in: .rect(cornerRadius: 14))
+        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(OnboardingPalette.line) }
+        .dynamicTypeSize(.large)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Locked figure \(entry.spatialNumber) placeholder")
+        .accessibilityValue("Identity and price hidden")
+        .accessibilityIdentifier("bulkPreview.placeholderCard.\(entry.id)")
+    }
+
+    private func onboardingPreviewValue(_ label: LocalizedStringKey, width: CGFloat, color: Color) -> some View {
+        HStack(spacing: 8) {
+            Text(label)
+                .font(.system(size: 12))
+                .foregroundStyle(OnboardingPalette.grey)
+                .minimumScaleFactor(0.7)
+            Capsule()
+                .fill(color.opacity(0.72))
+                .frame(width: width, height: 8)
+                .blur(radius: 2)
+        }
+    }
+
     private var lockedPreviewLayout: some View {
         ZStack(alignment: .topTrailing) {
             photoResults(immersive: true)
@@ -330,7 +407,7 @@ struct BulkScanResultsView: View {
                     lockedPreviewProgress
                 }
                 lockedPreviewPlaceholderRail
-                if isPreviewOfferVisible && onboardingPreviewFinished == nil {
+                if isPreviewOfferVisible {
                     lockedPreviewOffer
                         .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                 }
@@ -615,7 +692,8 @@ struct BulkScanResultsView: View {
                                 containerSize: proxy.size,
                                 accent: accent,
                                 isScanning: revealStage == .scanning,
-                                beamProgress: revealBeamProgress
+                                beamProgress: revealBeamProgress,
+                                dim: onboardingPreviewFinished == nil ? 0.70 : 0.42
                             )
                         } else {
                             BulkFocusOverlay(
@@ -1296,11 +1374,6 @@ struct BulkScanResultsView: View {
                     PostHogEvent.bulkPreviewCompleted,
                     properties: ["detected_count": presentation.regions.count]
                 )
-                if let onboardingPreviewFinished {
-                    try await Task.sleep(for: .milliseconds(750))
-                    try Task.checkCancellation()
-                    onboardingPreviewFinished()
-                }
                 return
             }
 
@@ -1558,7 +1631,8 @@ struct BulkScanResultsView: View {
 
     private func close() {
         correctionRequestID += 1
-        dismiss()
+        // Onboarding shows this view in place, so there is no cover to dismiss.
+        if onboardingPreviewFinished != nil { store.presentedBulkResults = nil } else { dismiss() }
     }
 
     private func dismissPreviewForRescan() {

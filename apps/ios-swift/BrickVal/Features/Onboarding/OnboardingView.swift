@@ -12,15 +12,24 @@ enum OnboardingEntryPoint {
 }
 
 struct OnboardingView: View {
+    @Environment(EntitlementStore.self) private var entitlements
     @Environment(NotificationCoordinator.self) private var notifications
     @Environment(PreferencesStore.self) private var preferences
     @Environment(MonetizationStore.self) private var monetization
     @Environment(\.appSDKCoordinator) private var coordinator
     @Environment(\.brickValAPIClient) private var api
     @Environment(AppRouter.self) private var router
-    @Namespace private var scanTransition
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var step: OnboardingStep = .video
+    // Where Back goes. Skip adds to it too, so Back returns to the screen that was skipped.
+    @State private var path: [OnboardingStep] = []
+    @State private var goal: PrimaryGoal?
+    @State private var method: PriceMethod?
+    @State private var lotGuess: Int?
+    @State private var marketSlide = 0
+    @State private var hasSeenTimeSaved = false
+    @State private var isAdvancing = false
+    @State private var isShowingScanPreview = false
     @State private var presentedSheet: OnboardingSheet?
     @State private var authenticatingProvider: OnboardingAuthProvider?
     @State private var alertMessage: String?
@@ -41,35 +50,64 @@ struct OnboardingView: View {
 #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-showOnboardingAccountDemo") {
             _step = State(initialValue: .account)
-        } else if ProcessInfo.processInfo.arguments.contains("-showOnboardingDetailsDemo") {
-            _step = State(initialValue: .value)
         }
 #endif
     }
 
     var body: some View {
         ZStack {
-            Color.white
-                .ignoresSafeArea()
-
-            if step == .personalScan {
-                PersonalScanPreview(transitionID: scanTransition, skip: finishOnboarding) {
-                    monetization.pendingScanPaywall = true
-                    finishOnboarding()
-                }
-                .transition(.opacity)
-            } else if step == .lot {
-                OnboardingLotDemo(transitionID: scanTransition, finish: {
-                    withAnimation(reduceMotion ? .linear(duration: 0.16) : .timingCurve(0.22, 1, 0.36, 1, duration: 0.5)) {
-                        step = .personalScan
+            switch step {
+            case .goal:
+                OnboardingGoalView(selection: goal, isAdvancing: isAdvancing) { answer in
+                    advance(from: .goal, to: .personal) {
+                        goal = answer
+                        preferences.primaryGoal = answer
                     }
-                }) { action in
+                }
+                .transition(OnboardingMotion.handoff)
+            case .personal:
+                if let goal {
+                    OnboardingPersonalView(goal: goal) { go(to: .method) }
+                        .transition(OnboardingMotion.handoff)
+                }
+            case .method:
+                if let goal {
+                    OnboardingPriceMethodView(goal: goal, selection: method, isAdvancing: isAdvancing) { answer in
+                        advance(from: .method, to: .answer) { method = answer }
+                    }
+                    .transition(OnboardingMotion.handoff)
+                }
+            case .answer:
+                if let method {
+                    OnboardingPriceAnswerView(method: method) { go(to: .lot) }
+                        .transition(OnboardingMotion.handoff)
+                }
+            case .lot:
+                OnboardingLotDemo(guess: $lotGuess, finish: { go(to: .timeSaved) }) { action in
                     var properties = stepAnalyticsProperties(for: .lot)
                     properties["action"] = action
                     coordinator?.analytics.capture("onboarding_lot_demo", properties: properties)
                 }
-                .transition(.opacity)
-            } else {
+                .transition(OnboardingMotion.handoff)
+            case .timeSaved:
+                OnboardingTimeSavedView(
+                    isReturning: hasSeenTimeSaved,
+                    goal: goal,
+                    landed: { hasSeenTimeSaved = true },
+                    next: { go(to: .marketData) }
+                )
+                .transition(OnboardingMotion.handoff)
+            case .marketData:
+                OnboardingMarketDataView(slide: $marketSlide) { go(to: .personalScan) }
+                    .transition(OnboardingMotion.handoff)
+            case .personalScan:
+                PersonalScanPreview(isShowingPreview: $isShowingScanPreview, skip: finishOnboarding) {
+                    // A Pro member replaying the tour goes back to the app, not to an offer.
+                    monetization.pendingScanPaywall = monetization.requiresProForApp(isPro: entitlements.isPro)
+                    finishOnboarding()
+                }
+                .transition(OnboardingMotion.handoff)
+            case .video, .account, .referral:
                 OnboardingDemoScreen(
                     playsVideo: step == .video,
                     getStarted: start,
@@ -80,11 +118,7 @@ struct OnboardingView: View {
                 .scaleEffect(reduceMotion || step == .video ? 1 : 0.985)
                 .allowsHitTesting(step == .video)
                 .accessibilityHidden(step != .video)
-
-                if step.isDetailStep {
-                    OnboardingDetailSequence(step: step, advance: advanceDetailStep)
-                        .postHogNoMask()
-                }
+                .transition(OnboardingMotion.handoff)
 
                 OnboardingAccountScreen(
                     authenticatingProvider: authenticatingProvider,
@@ -116,6 +150,29 @@ struct OnboardingView: View {
                 .accessibilityHidden(step != .referral)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .top) {
+            if step.showsHeader && !isShowingScanPreview {
+                OnboardingHeader(
+                    goal: goal,
+                    method: method,
+                    showsTimeSaved: hasSeenTimeSaved,
+                    emptyBrick: step == .personal
+                        ? .black.opacity(0.26)
+                        : step == .timeSaved ? Color(onboardingHex: 0x04123C).opacity(0.42) : Color(onboardingHex: 0xECECF1),
+                    ink: step.isColoured ? .white : .black,
+                    progress: (step.rawValue, OnboardingStep.personalScan.rawValue),
+                    back: back,
+                    skip: step == .personalScan ? nil : { go(to: .personalScan) }
+                )
+                .transition(.opacity)
+            }
+        }
+        // The coloured screens ask for a light status bar, which must not turn the black text white.
+        .environment(\.colorScheme, .light)
+        .backgroundPreferenceValue(OnboardingAnchorKey.self) { anchors in
+            OnboardingStage(step: step, goal: goal, anchors: anchors)
+        }
         .preferredColorScheme(.light)
         .interactiveDismissDisabled()
         .onAppear {
@@ -137,7 +194,11 @@ struct OnboardingView: View {
             )
         }
         .onAppear { coordinator?.hangDiagnostics.record(.onboarding, .appeared) }
-        .onDisappear { coordinator?.hangDiagnostics.record(.onboarding, .disappeared) }
+        .onDisappear {
+            coordinator?.hangDiagnostics.record(.onboarding, .disappeared)
+            // Reset only once the screen has gone, so it never flashes white on its way out.
+            preferences.isShowingDarkOnboarding = false
+        }
         .sheet(item: $presentedSheet) { sheet in
             switch sheet {
             case .auth:
@@ -204,26 +265,64 @@ struct OnboardingView: View {
                 "onboarding_session_id": onboardingSessionID,
             ]
         )
-        // On first use the Pro screen already offers sign-in, restore and plans.
-        // Keep the more detailed tour available from Replay app tour.
-        if !preferences.isReplayingOnboarding {
-            if monetization.policy.requiresSubscription { step = .lot }
-            else { showAccountStep() }
+        // The Pro screen already offers sign-in, restore and plans. A replay shows
+        // the same flow, so people who updated the app can see it too.
+        guard monetization.policy.requiresSubscription || preferences.isReplayingOnboarding else {
+            showAccountStep()
             return
         }
-        withAnimation(reduceMotion ? nil : .timingCurve(0.22, 1, 0.36, 1, duration: 0.42)) {
-            step = .value
+        go(to: .goal)
+    }
+
+    /// Shows the answer for a moment, then moves on.
+    private func advance(from current: OnboardingStep, to next: OnboardingStep, answer: () -> Void) {
+        guard !isAdvancing else { return }
+        withAnimation(.easeOut(duration: 0.18)) {
+            isAdvancing = true
+            answer()
+        }
+        Task {
+            try? await Task.sleep(for: .milliseconds(240))
+            guard step == current else { isAdvancing = false; return }
+            go(to: next)
+        }
+    }
+
+    private func go(to next: OnboardingStep) {
+        guard next != step else { return }
+        path.append(step)
+        show(next)
+    }
+
+    private func back() {
+        if step == .marketData, marketSlide > 0 {
+            withAnimation(OnboardingMarketDataView.turn(reduceMotion)) { marketSlide -= 1 }
+            return
+        }
+        show(path.popLast() ?? .video)
+    }
+
+    private func show(_ next: OnboardingStep) {
+        // The tile opening into the page needs a little more ease at the start than a fade.
+        let opensTile = !reduceMotion && (step == .goal && next == .personal || step == .personal && next == .goal)
+        withAnimation(opensTile ? .timingCurve(0.32, 0.72, 0, 1, duration: 0.62) : OnboardingMotion.glide(reduceMotion)) {
+            isAdvancing = false
+            step = next
+            preferences.isShowingDarkOnboarding = next.isColoured
         }
     }
 
     private func stepAnalyticsProperties(for step: OnboardingStep) -> [String: Any] {
-        [
+        var properties: [String: Any] = [
             "step": step.analyticsName,
             "step_index": step.progressIndex ?? -1,
             "launch_kind": onboardingLaunchKind,
             "is_replay": preferences.isReplayingOnboarding,
             "onboarding_session_id": onboardingSessionID,
         ]
+        properties["goal"] = goal?.rawValue
+        properties["price_method"] = method?.rawValue
+        return properties
     }
 
     private func showIntroduction() {
@@ -245,22 +344,6 @@ struct OnboardingView: View {
         }
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.28)) {
             step = .referral
-        }
-    }
-
-    private func advanceDetailStep() {
-        if step == .trust {
-            finishOnboarding()
-            return
-        }
-        let nextStep: OnboardingStep? = switch step {
-        case .value: .scanReveal
-        case .scanReveal: .trust
-        default: nil
-        }
-        guard let nextStep else { return }
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.28)) {
-            step = nextStep
         }
     }
 
@@ -404,50 +487,6 @@ struct OnboardingView: View {
     }
 }
 
-private enum OnboardingStep: Int, CaseIterable, Identifiable {
-    case video
-    case lot
-    case personalScan
-    case value
-    case scanReveal
-    case trust
-    case account
-    case referral
-
-    var id: Self { self }
-
-    var isDetailStep: Bool {
-        switch self {
-        case .value, .scanReveal, .trust: true
-        default: false
-        }
-    }
-
-    var progressIndex: Int? {
-        switch self {
-        case .value: 0
-        case .scanReveal: 1
-        case .trust: 2
-        case .account: 0
-        case .referral: 1
-        default: nil
-        }
-    }
-
-    var analyticsName: String {
-        switch self {
-        case .video: "video"
-        case .lot: "guess_lot"
-        case .personalScan: "personal_scan"
-        case .value: "value"
-        case .scanReveal: "scan_reveal"
-        case .trust: "trust"
-        case .account: "account"
-        case .referral: "referral"
-        }
-    }
-}
-
 private enum OnboardingAuthProvider: String, Hashable {
     case apple
     case google
@@ -514,13 +553,15 @@ private struct OnboardingDemoScreen: View {
                 .multilineTextAlignment(.center)
 
             VStack(spacing: 2) {
-                Button("Get Started", action: getStarted)
-                    .font(.headline.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity, minHeight: 54)
-                    .background(Color.black, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-
-                    .accessibilityIdentifier("onboarding.getStarted")
+                Button(action: getStarted) {
+                    Text("Get Started")
+                        .font(.headline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, minHeight: 54)
+                        .background(Color.black, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+                .buttonStyle(OnboardingPressStyle())
+                .accessibilityIdentifier("onboarding.getStarted")
 
                 Button(action: signIn) {
                     HStack(spacing: 3) {
@@ -530,11 +571,10 @@ private struct OnboardingDemoScreen: View {
                             .fontWeight(.semibold)
                             .foregroundStyle(.black)
                     }
+                    .frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .buttonStyle(.plain)
-                .tint(.black)
+                .buttonStyle(OnboardingPressStyle())
                 .font(.subheadline)
-                .frame(minHeight: 44)
                 .accessibilityLabel("Already have an account? Sign in")
                 .accessibilityHint("Opens email, Apple, and Google sign-in options")
                 .accessibilityIdentifier("onboarding.signIn")
@@ -555,56 +595,11 @@ private struct OnboardingDemoScreen: View {
     }
 }
 
-private struct OnboardingDetailSequence: View {
-    let step: OnboardingStep
-    let advance: () -> Void
-
-    var body: some View {
-        VStack(spacing: 0) {
-            OnboardingProgressBar(currentIndex: step.progressIndex ?? 0)
-                .padding(.horizontal, BrickValStyle.Primitive.space24)
-                .padding(.top, BrickValStyle.Primitive.space12)
-
-            ZStack {
-                detailScreen
-                    .id(step)
-                    .transition(.asymmetric(
-                        insertion: .move(edge: .trailing).combined(with: .opacity),
-                        removal: .move(edge: .leading).combined(with: .opacity)
-                    ))
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            Button(step == .trust ? "Done" : "Next", action: advance)
-                .buttonStyle(.borderedProminent)
-                .tint(BrickValStyle.Semantic.textPrimary)
-                .controlSize(.large)
-                .frame(maxWidth: .infinity)
-                .padding(BrickValStyle.Primitive.space24)
-                .accessibilityIdentifier("onboarding.detailContinue")
-        }
-    }
-
-    @ViewBuilder
-    private var detailScreen: some View {
-        switch step {
-        case .value:
-            OnboardingValueScreen()
-        case .scanReveal:
-            OnboardingScanRevealScreen()
-        case .trust:
-            OnboardingTrustScreen()
-        default:
-            EmptyView()
-        }
-    }
-}
-
 private struct OnboardingProgressBar: View {
     @Environment(\.brickValAccent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let currentIndex: Int
-    var stepCount = 3
+    let stepCount: Int
 
     var body: some View {
         HStack(spacing: BrickValStyle.Primitive.space8) {
@@ -618,145 +613,6 @@ private struct OnboardingProgressBar: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Onboarding progress")
         .accessibilityValue("Step \(currentIndex + 1) of \(stepCount)")
-    }
-}
-
-private struct OnboardingHero: View {
-    let title: LocalizedStringResource
-    let subtitle: LocalizedStringResource
-
-    var body: some View {
-        VStack(spacing: BrickValStyle.Primitive.space8) {
-            Text(title)
-                .font(.system(size: 29, weight: .bold))
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .layoutPriority(1)
-            Text(subtitle)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-}
-
-private struct OnboardingValueScreen: View {
-    var body: some View {
-        VStack(spacing: BrickValStyle.Primitive.space24) {
-            OnboardingHero(
-                title: "Know what your LEGO is worth",
-                subtitle: "Scan minifigures or enter a set number."
-            )
-            VStack(alignment: .leading, spacing: BrickValStyle.Primitive.space12) {
-                Image("OnboardingR2D2")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(height: 210)
-                    .frame(maxWidth: .infinity)
-                Text("Example · New / sealed · BrickLink").font(.caption.bold()).foregroundStyle(.secondary)
-                Text("75308  R2-D2").font(.title2.bold())
-                HStack {
-                    Text("Average sold price").foregroundStyle(.secondary)
-                    Spacer()
-                    BrickValCurrencyText(214)
-                        .font(.title.bold())
-                        .monospacedDigit()
-                }
-                Text("We use the average of recent sold prices. If sold data isn't available, we clearly label the average asking price from active listings.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding()
-            .background(.white, in: .rect(cornerRadius: 22))
-            .overlay { RoundedRectangle(cornerRadius: 22).stroke(BrickValStyle.Semantic.divider) }
-        }
-        .padding(BrickValStyle.Primitive.space24)
-    }
-}
-
-private struct OnboardingScanRevealScreen: View {
-    @Environment(\.brickValAccent) private var accent
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var scanning = false
-
-    var body: some View {
-        VStack(spacing: BrickValStyle.Primitive.space24) {
-            OnboardingHero(
-                title: "Scan. Confirm. Reveal.",
-                subtitle: "BrickValue gets from camera to market value in seconds."
-            )
-            ZStack {
-                RoundedRectangle(cornerRadius: 36).fill(BrickValStyle.Primitive.gray900)
-                Image(systemName: "viewfinder")
-                    .font(.system(size: 150, weight: .ultraLight))
-                    .foregroundStyle(.white.opacity(0.8))
-                Capsule()
-                    .fill(accent)
-                    .frame(height: 3)
-                    .padding(.horizontal, 28)
-                    .offset(y: scanning ? 120 : -120)
-            }
-            .frame(maxWidth: 270, maxHeight: 430)
-        }
-        .padding(BrickValStyle.Primitive.space24)
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) {
-                scanning = true
-            }
-        }
-    }
-}
-
-private struct OnboardingTrustScreen: View {
-    @Environment(\.brickValAccent) private var accent
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isAnimating = false
-
-    var body: some View {
-        VStack(spacing: BrickValStyle.Primitive.space32) {
-            OnboardingHero(
-                title: "Real Market Data",
-                subtitle: "We use the average of recent sold prices. If sold data isn't available, we clearly label the average asking price from active listings."
-            )
-            ZStack {
-                Circle()
-                    .stroke(BrickValStyle.Semantic.divider, lineWidth: 2)
-                    .frame(width: 250, height: 250)
-                    .scaleEffect(isAnimating ? 1.04 : 0.96)
-                    .opacity(isAnimating ? 0.7 : 1)
-                Circle()
-                    .fill(accent.opacity(isAnimating ? 0.14 : 0.08))
-                    .frame(width: 172, height: 172)
-                    .scaleEffect(isAnimating ? 1.06 : 0.94)
-                Image("OnboardingShield")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 110)
-                    .scaleEffect(isAnimating ? 1.02 : 1)
-                Image("OnboardingBrickLink")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 130)
-                    .offset(x: -85, y: -105)
-                    .scaleEffect(isAnimating ? 1.03 : 1)
-                Image("OnboardingBrickset")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 115)
-                    .offset(x: 95, y: 105)
-                    .scaleEffect(isAnimating ? 1.03 : 1)
-            }
-        }
-        .padding(BrickValStyle.Primitive.space24)
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) {
-                isAnimating = true
-            }
-        }
     }
 }
 
@@ -985,11 +841,14 @@ private struct OnboardingReferralScreen: View {
                         : (isSignedIn ? "Attaches this invite to your account" : "Opens sign-in before applying the invite")
                 )
 
-                Button("Skip", action: skip)
-                    .font(.headline.weight(.semibold))
-                    .foregroundStyle(.black)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .accessibilityIdentifier("onboarding.referral.skip")
+                Button(action: skip) {
+                    Text("Skip")
+                        .font(.headline.weight(.semibold))
+                        .foregroundStyle(.black)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(OnboardingPressStyle())
+                .accessibilityIdentifier("onboarding.referral.skip")
             }
 
             Spacer()
@@ -1012,7 +871,8 @@ private struct LoopingOnboardingVideo: View {
 
     var body: some View {
         ZStack {
-            BrickValStyle.Primitive.black
+            // The video's own backdrop, so the card never flashes black before it plays.
+            Color(white: failedToLoad ? 0 : 0.8)
 
             if failedToLoad {
                 ContentUnavailableView(
@@ -1081,6 +941,7 @@ private struct OnboardingPlayerLayer: UIViewRepresentable {
         let view = PlayerLayerView()
         view.playerLayer.player = player
         view.playerLayer.videoGravity = .resizeAspectFill
+        view.fadeInWhenReady()
         return view
     }
 
@@ -1095,25 +956,38 @@ private final class PlayerLayerView: UIView {
     var playerLayer: AVPlayerLayer {
         layer as! AVPlayerLayer
     }
+
+    private var readiness: NSKeyValueObservation?
+
+    func fadeInWhenReady() {
+        alpha = 0
+        readiness = playerLayer.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] _, _ in
+            Task { @MainActor in
+                guard let self, self.playerLayer.isReadyForDisplay else { return }
+                self.readiness = nil
+                UIView.animate(withDuration: 0.3) { self.alpha = 1 }
+            }
+        }
+    }
 }
 
 // Fixed sample only. No scanner access, uploads, collection writes or live scan events.
 private struct OnboardingLotDemo: View {
-    let transitionID: Namespace.ID
+    @Binding var guess: Int?
     let finish: () -> Void
     let track: (String) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(PreferencesStore.self) private var preferences
     @State private var sound = SoundEffectPlayer()
-    @State private var guess: Int?
+    @State private var hasStarted = false
     @State private var beam = 0.0
     @State private var active: Int?
     @State private var count = 0
     @State private var flight: CGFloat = 0
     @State private var stage = BulkRevealVisualStage.scanning
     @State private var animatedTotal = 0
-    private let mint = Color(red: 0.38, green: 1, blue: 0.71)
-    private let gold = Color(red: 1, green: 0.79, blue: 0.32)
+    private let mint = OnboardingPalette.mint
+    private let gold = OnboardingPalette.amber
     // BrickLink sold_used.qty_avg_price, 2026-12-24, rounded to USD cents per figure.
     // Comparable catalog entries in photo order (some accessories differ):
     // sh0047, sh0010, sh0025a, sh0009, sh0015, sh0145.
@@ -1129,114 +1003,104 @@ private struct OnboardingLotDemo: View {
     private var bestPrice: String { usd(best) }
     private var complete: Bool { stage == .completed }
     private var choosing: Bool { guess == nil }
-    private let settleDuration = 0.52
 
     var body: some View {
-        GeometryReader { proxy in
-            let side = min(430, proxy.size.width - 40, max(215, proxy.size.height - 330))
-            ScrollView {
-                VStack(spacing: 16) {
-                    HStack {
-                        Label("Bulk scan", systemImage: "viewfinder")
-                            .font(.headline)
-                        Spacer()
+        OnboardingScreen { height in
+            VStack(spacing: 14) {
+                ZStack(alignment: .top) {
+                    if choosing {
+                        OnboardingTitle(text: "Guess the lot value", subtitle: "Pick a range to reveal all six prices.", centered: true)
+                            .transition(OnboardingMotion.handoff)
+                    } else {
+                        hud.transition(.opacity)
                     }
-                    Spacer(minLength: 0)
-                    // Keep the same photo and header in layout as the card settles.
-                    hud
-                        .opacity(choosing ? 0 : 1)
-                        .frame(height: choosing ? 0 : 68)
-                        .accessibilityHidden(choosing)
-                    photo(side: side)
-                        .matchedGeometryEffect(id: "scanStage", in: transitionID, properties: reduceMotion ? [] : .frame)
-                        .rotationEffect(.degrees(choosing && !reduceMotion ? -4 : 0))
-                        .scaleEffect(choosing && !reduceMotion ? 0.86 : 1)
-                    Text("Average BrickLink sold prices for similar used figures (USD)")
-                        .font(.footnote.weight(.medium)).fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("lot.source")
-                    VStack(spacing: 14) { controls }
-                        .frame(minHeight: 148)
-                        .id(choosing ? "guess" : complete ? "result" : "scanning")
-                        .transition(.opacity)
-                    Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 20)
-                .frame(maxWidth: 520, minHeight: proxy.size.height)
-                .frame(maxWidth: .infinity)
+                .frame(minHeight: 84, alignment: .top)
+                .modifier(OnboardingEntrance(order: 0))
+                photo(side: min(430, max(215, height - 156)))
+                    .modifier(OnboardingEntrance(order: 1))
+                Text("Average BrickLink sold prices for similar used figures (USD), \(OnboardingSample.priceDate, format: .dateTime.day().month(.abbreviated).year())")
+                    .font(.footnote)
+                    .foregroundStyle(OnboardingPalette.grey)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("lot.source")
+                    .modifier(OnboardingEntrance(order: 2))
             }
-            .scrollIndicators(.hidden)
+        } footer: {
+            // The same height for all three stages, so the photo never moves.
+            VStack(spacing: 10) { controls }
+                .frame(maxWidth: .infinity, minHeight: 182, alignment: .bottom)
+                .id(choosing ? "guess" : complete ? "result" : "scanning")
+                .transition(OnboardingMotion.handoff)
+                .modifier(OnboardingEntrance(order: 3))
         }
-        .background((choosing ? Color(white: 0.97) : Color(red: 0.035, green: 0.053, blue: 0.048)).ignoresSafeArea())
-        .environment(\.colorScheme, choosing ? .light : .dark)
-        .foregroundStyle(choosing ? Color.black : Color.white)
-        .tint(choosing ? Color.black : mint)
-        .multilineTextAlignment(.center)
+        .foregroundStyle(.black)
         .task(id: guess) {
+            defer { hasStarted = true }
             guard guess != nil else { return }
+            // Coming back to this screen shows the prices without playing the scan again.
+            guard hasStarted else { showResult(); return }
             do { try await reveal() } catch { return }
         }
     }
 
     private var hud: some View {
-        VStack(spacing: 3) {
-            Text("Lot value").font(.caption.bold()).foregroundStyle(.secondary)
-            HStack {
-                Text(verbatim: usd(total)).foregroundStyle(mint)
+        VStack(spacing: 1) {
+            Text("Lot value")
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(OnboardingPalette.grey)
+            HStack(spacing: 8) {
+                Text(verbatim: usd(total))
+                    .foregroundStyle(OnboardingPalette.green)
                     .contentTransition(.numericText())
-                Text(verbatim: "·  \(count)/6").foregroundStyle(.secondary).font(.subheadline)
+                if !complete {
+                    Text(verbatim: "\(count)/6")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(OnboardingPalette.grey)
+                }
             }
             .font(.system(.title, design: .rounded).bold().monospacedDigit())
             .environment(\.layoutDirection, .leftToRight)
         }
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
-        .padding(.horizontal, 36).frame(height: 68)
-        .background(.white.opacity(0.07), in: Capsule())
-        .overlay(Capsule().stroke(mint.opacity(0.25)))
+        .padding(.horizontal, 36)
+        .frame(minWidth: 210, minHeight: 74)
+        .background(OnboardingPalette.fill, in: .capsule)
+        .overlay { Capsule().strokeBorder(OnboardingPalette.line) }
         .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder private var controls: some View {
         if choosing {
-            Text("Guess the lot value").font(.largeTitle.bold())
-            Text("Pick a range to reveal all six prices.").foregroundStyle(.secondary)
-            HStack(spacing: 8) {
-                ForEach(0..<3) { i in
-                    Button {
-                        track("guess_\(i)")
-                        withAnimation(reduceMotion ? nil : .timingCurve(0.22, 0.8, 0.25, 1, duration: settleDuration)) {
-                            guess = i
-                            preferences.isShowingDarkOnboarding = true
-                        }
-                    } label: {
-                        Text(verbatim: ["< $40", "$40–79", "$80+"][i])
-                            .font(.headline).lineLimit(1).minimumScaleFactor(0.65)
-                            .frame(maxWidth: .infinity, minHeight: 58)
-                            .background(.white, in: .rect(cornerRadius: 16))
-                            .overlay(RoundedRectangle(cornerRadius: 16).stroke(.black.opacity(0.12)))
-                    }
-                    .accessibilityIdentifier("lot.guess.\(i)")
+            ForEach(0..<3) { i in
+                OnboardingActionButton(title: ["< $40", "$40–79", "$80+"][i]) {
+                    track("guess_\(i)")
+                    withAnimation(OnboardingMotion.glide(reduceMotion)) { guess = i }
                 }
+                .accessibilityIdentifier("lot.guess.\(i)")
             }
         } else if complete {
-            if guess == (total < 4000 ? 0 : total < 8000 ? 1 : 2) {
-                Text("You got it!").font(.headline)
+            VStack(spacing: 2) {
+                if guess == (total < 4000 ? 0 : total < 8000 ? 1 : 2) {
+                    Text("You got it!").font(.title3.bold())
+                }
+                Text("Top find \(bestPrice)")
+                    .font(.headline)
+                    .foregroundStyle(OnboardingPalette.deepAmber)
             }
-            Label("Top find \(bestPrice)", systemImage: "star.fill")
-                .foregroundStyle(gold).font(.headline)
-            Button {
+            .padding(.bottom, 4)
+            OnboardingActionButton(title: "See how much time that saves") {
                 track("continue")
-                preferences.isShowingDarkOnboarding = false
                 finish()
-            } label: {
-                Text("Scan yours with BrickValue").font(.headline)
-                    .frame(maxWidth: .infinity, minHeight: 56)
-                    .background(mint, in: .rect(cornerRadius: 17)).foregroundStyle(.black)
             }
-            .matchedGeometryEffect(id: "scanAction", in: transitionID, properties: reduceMotion ? [] : .frame)
             .accessibilityIdentifier("lot.continue")
         } else {
             Text("Scanning your lot").font(.headline)
-            ProgressView(value: Double(count), total: 6).tint(mint).frame(maxWidth: 220)
+            ProgressView(value: Double(count), total: 6)
+                .tint(.black)
+                .frame(maxWidth: 220)
+                .padding(.bottom, 24)
         }
     }
 
@@ -1278,8 +1142,6 @@ private struct OnboardingLotDemo: View {
         }
         .frame(width: side, height: side)
         .clipShape(.rect(cornerRadius: 26))
-        .overlay(RoundedRectangle(cornerRadius: 26).stroke(.white.opacity(choosing ? 1 : 0.14), lineWidth: choosing ? 6 : 1))
-        .shadow(color: .black.opacity(0.18), radius: 15, y: 9)
         .overlay {
             if let active, !reduceMotion {
                 let f = figures[active]
@@ -1331,7 +1193,7 @@ private struct OnboardingLotDemo: View {
 
     @MainActor private func reveal() async throws {
         if !reduceMotion {
-            try await Task.sleep(for: .seconds(settleDuration))
+            try await Task.sleep(for: .seconds(0.45))
             let pass = BulkRevealSession.scanPassDuration
             withAnimation(.linear(duration: pass)) { beam = 1 }
             var previous = 0.0
@@ -1353,22 +1215,28 @@ private struct OnboardingLotDemo: View {
                 withAnimation(.easeOut(duration: 0.15)) { count = i + 1 }
                 if preferences.scanSoundsEnabled { sound.play(.bulkResultCashRegister) }
             }
-            active = nil
-            stage = .jackpot
+            withAnimation(.easeOut(duration: 0.3)) {
+                active = nil
+                stage = .jackpot
+            }
             try await Task.sleep(for: .milliseconds(50))
             withAnimation(.easeOut(duration: 0.9)) { animatedTotal = total }
             try await Task.sleep(for: .seconds(BulkRevealSession.jackpotDuration - 0.05))
         }
         try Task.checkCancellation()
+        withAnimation(reduceMotion ? nil : .easeOut(duration: BulkRevealSession.returnDuration)) { showResult() }
+        track("result")
+    }
+
+    private func showResult() {
         detected = figures.count
         count = figures.count
-        withAnimation(reduceMotion ? nil : .easeOut(duration: BulkRevealSession.returnDuration)) { stage = .completed }
-        track("result")
+        stage = .completed
     }
 }
 
 private struct PersonalScanPreview: View {
-    let transitionID: Namespace.ID
+    @Binding var isShowingPreview: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let skip: () -> Void
     let finish: () -> Void
@@ -1384,90 +1252,56 @@ private struct PersonalScanPreview: View {
     @State private var processing = false
     @State private var message: String?
     @State private var scanTask: Task<Void, Never>?
-    @State private var completed = false
+    // The photo stays on screen from the shutter to the results.
+    @State private var captured: UIImage?
 
     var body: some View {
-        GeometryReader { proxy in
-            ScrollView {
-                VStack(spacing: 18) {
-                    Spacer(minLength: 12)
-                    Text("Now scan your minifigure!")
-                        .font(.largeTitle.bold())
-                    Text("Preview detections here. Rescan with Pro for names and prices.")
-                        .foregroundStyle(.secondary)
-                    ZStack {
-                        if live {
-                            CameraPreview(session: camera.sessionBox.session)
-                                .postHogMask()
-                        } else {
-                            LinearGradient(colors: [Color(white: 0.97), Color(red: 0.9, green: 0.95, blue: 0.93)], startPoint: .top, endPoint: .bottom)
-                            if processing {
-                                ProgressView("Preparing your preview").tint(.black)
-                            } else {
-                                Image(systemName: "viewfinder")
-                                    .font(.system(size: 108, weight: .ultraLight))
-                                    .foregroundStyle(.secondary)
-                                    .overlay { Image(systemName: "person.fill").font(.largeTitle) }
-                            }
-                        }
-                    }
-                    .animation(.easeOut(duration: reduceMotion ? 0.14 : 0.32), value: live)
-                    .frame(height: min(370, max(170, proxy.size.height * 0.39)))
-                    .clipShape(.rect(cornerRadius: 26))
-                    .overlay(RoundedRectangle(cornerRadius: 26).stroke(.black.opacity(0.08)))
-                    .shadow(color: .black.opacity(0.08), radius: 15, y: 8)
-                    .matchedGeometryEffect(id: "scanStage", in: transitionID, properties: reduceMotion ? [] : .frame)
-                    if let message { Text(message).font(.subheadline) }
-                    Button {
-                        if denied {
-                            if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-                        } else if live {
-                            scan(nil)
-                        } else {
-                            message = nil
-                            cameraRequested = true
-                        }
-                    } label: {
-                        Group {
-                            if denied {
-                                Label("Open camera settings", systemImage: "gear")
-                            } else if !cameraRequested && !processing {
-                                Label("Try again", systemImage: "arrow.clockwise")
-                            } else {
-                                Label("Scan", systemImage: "camera.fill")
-                            }
-                        }
-                        .font(.headline).foregroundStyle(.black)
-                        .frame(maxWidth: .infinity, minHeight: 56)
-                        .background(Color(red: 0.38, green: 1, blue: 0.71), in: .rect(cornerRadius: 17))
-                    }
-                    .matchedGeometryEffect(id: "scanAction", in: transitionID, properties: reduceMotion ? [] : .frame)
-                    .accessibilityIdentifier("personal.camera")
-                    .disabled(processing || (cameraRequested && !live && !denied))
-                    .opacity(processing ? 0.45 : 1)
-                    PhotosPicker(selection: $selection, matching: .images) {
-                        Label("Choose from Library", systemImage: "photo.on.rectangle")
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                    }
-                    .accessibilityIdentifier("personal.library")
-                    .disabled(processing)
-                    .opacity(processing ? 0.45 : 1)
-                    Button(action: skip) {
-                        Text("Skip for now")
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                    }
-                    .accessibilityIdentifier("personal.skip")
-                    Spacer(minLength: 12)
-                }
-                .padding(.horizontal, 24)
-                .frame(maxWidth: 520, minHeight: proxy.size.height)
-                .frame(maxWidth: .infinity)
+        ZStack {
+            // Cleared once the preview covers it, so VoiceOver can't reach the buttons behind.
+            let isCovered = store.presentedBulkResults != nil
+            scanScreen
+                .animation(OnboardingMotion.glide(reduceMotion).delay(isCovered ? 0.35 : 0)) { $0.opacity(isCovered ? 0 : 1) }
+            // Shown in place rather than as a cover, so finishing fades straight
+            // into the next screen instead of sliding back to this one.
+            if let presentation = store.presentedBulkResults {
+                BulkScanResultsView(presentation: presentation, store: store, preview: captured, onboardingPreviewFinished: finish)
+                    .postHogMask()
+                    .transition(.opacity)
+                    .zIndex(1)
             }
         }
-        .background(Color.white.ignoresSafeArea())
-        .foregroundStyle(.black).tint(.black)
-        .multilineTextAlignment(.center)
+        .animation(OnboardingMotion.glide(reduceMotion), value: store.presentedBulkResults?.id)
+        .onChange(of: store.presentedBulkResults?.id) { _, id in
+            withAnimation(OnboardingMotion.glide(reduceMotion)) { isShowingPreview = id != nil }
+            if id == nil { captured = nil; cameraRequested = true }
+        }
+    }
+
+    private var scanScreen: some View {
+        OnboardingScreen { _ in
+            VStack(spacing: 18) {
+                OnboardingTitle(
+                    text: "Now scan your minifigure!",
+                    subtitle: "Preview detections here. Rescan with Pro for names and prices.",
+                    centered: true
+                )
+                .modifier(OnboardingEntrance(order: 0))
+                viewfinder
+                    .frame(minHeight: 200, maxHeight: 380)
+                    .modifier(OnboardingEntrance(order: 1))
+                if let message {
+                    Text(message)
+                        .font(.subheadline)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        } footer: {
+            // SwiftUI keeps these buttons readable to VoiceOver when only the screen around
+            // them fades out, so a hidden copy holds their place under the preview.
+            if store.presentedBulkResults == nil { controls } else { controls.hidden() }
+        }
+        .foregroundStyle(.black)
         .onChange(of: selection) { _, item in
             if let item { selection = nil; scan(item) }
         }
@@ -1486,8 +1320,8 @@ private struct PersonalScanPreview: View {
             do {
                 guard UIImagePickerController.isSourceTypeAvailable(.camera) else { throw CameraError.unavailable }
                 if await camera.authorizationStatus() == .notDetermined {
-                    // Let the shared frame settle before the system prompt interrupts rendering.
-                    if !reduceMotion { try await Task.sleep(for: .milliseconds(420)) }
+                    // Let the screen settle before the system prompt interrupts rendering.
+                    if !reduceMotion { try await Task.sleep(for: .milliseconds(620)) }
                     _ = await camera.requestAuthorization()
                 }
                 try Task.checkCancellation()
@@ -1507,15 +1341,92 @@ private struct PersonalScanPreview: View {
             scanTask?.cancel()
             Task { await camera.stop() }
         }
-        .fullScreenCover(item: $store.presentedBulkResults, onDismiss: {
-            if completed { finish() } else { cameraRequested = true }
-        }) { presentation in
-            BulkScanResultsView(presentation: presentation, store: store, onboardingPreviewFinished: {
-                completed = true
-                store.presentedBulkResults = nil
-            })
-            .postHogMask()
+    }
+
+    private var controls: some View {
+        VStack(spacing: 4) {
+            scanButton
+            PhotosPicker(selection: $selection, matching: .images) {
+                Text("Choose from Library")
+                    .fontWeight(.medium)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+            }
+            .buttonStyle(OnboardingPressStyle())
+            .accessibilityIdentifier("personal.library")
+            .disabled(processing)
+            .opacity(processing ? 0.45 : 1)
+            Button(action: skip) {
+                Text("Skip for now")
+                    .foregroundStyle(OnboardingPalette.grey)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(OnboardingPressStyle())
+            .accessibilityIdentifier("personal.skip")
         }
+        .animation(.easeOut(duration: 0.2), value: processing)
+        .modifier(OnboardingEntrance(order: 2))
+    }
+
+    private var viewfinder: some View {
+        ZStack {
+            if let captured {
+                Color.clear
+                    .overlay { Image(uiImage: captured).resizable().scaledToFill() }
+                    .overlay(Color.black.opacity(0.45))
+                    .postHogMask()
+                    .accessibilityHidden(true)
+            } else if live {
+                CameraPreview(session: camera.sessionBox.session)
+                    .background(OnboardingPalette.screenInk)
+                    .postHogMask()
+            } else {
+                OnboardingPalette.fill
+                if !processing {
+                    Image(systemName: "person.fill")
+                        .font(.system(size: 54))
+                        .foregroundStyle(Color(onboardingHex: 0xB4B4BC))
+                        .accessibilityHidden(true)
+                }
+            }
+            if captured == nil {
+                OnboardingViewfinder(corner: 32, lineWidth: 4, color: live ? OnboardingPalette.mint : Color(onboardingHex: 0xB4B4BC))
+                    .padding(28)
+            }
+            if processing {
+                HStack(spacing: 8) {
+                    ProgressView().tint(OnboardingPalette.mint)
+                    Text("Preparing your preview").font(.subheadline.weight(.semibold))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 42)
+                .background(.black.opacity(0.78), in: .capsule)
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .animation(.easeOut(duration: reduceMotion ? 0.14 : 0.32), value: live)
+        .animation(.easeOut(duration: reduceMotion ? 0.14 : 0.32), value: processing)
+        .animation(.easeOut(duration: reduceMotion ? 0.14 : 0.32), value: captured)
+        .clipShape(.rect(cornerRadius: 26))
+    }
+
+    private var scanButton: some View {
+        OnboardingActionButton(
+            title: denied ? "Open camera settings" : !cameraRequested && !processing ? "Try again" : "Scan"
+        ) {
+            if denied {
+                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+            } else if live {
+                scan(nil)
+            } else {
+                message = nil
+                cameraRequested = true
+            }
+        }
+        .accessibilityIdentifier("personal.camera")
+        .disabled(processing || (cameraRequested && !live && !denied))
+        .opacity(processing ? 0.45 : 1)
     }
 
     private func scan(_ item: PhotosPickerItem?) {
@@ -1525,7 +1436,10 @@ private struct PersonalScanPreview: View {
         scanTask = Task {
             defer {
                 processing = false
-                if store.presentedBulkResults == nil && !Task.isCancelled { cameraRequested = true }
+                if store.presentedBulkResults == nil && !Task.isCancelled {
+                    captured = nil
+                    cameraRequested = true
+                }
             }
             do {
                 let data: Data
@@ -1544,6 +1458,7 @@ private struct PersonalScanPreview: View {
                     data = try await camera.captureFrame()
 #endif
                 }
+                captured = await ScanPreviewPipeline.shared.image(for: data)
                 try Task.checkCancellation()
                 cameraRequested = false
                 live = false

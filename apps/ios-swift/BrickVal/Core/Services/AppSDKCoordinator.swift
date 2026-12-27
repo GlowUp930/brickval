@@ -461,7 +461,13 @@ final class AppSDKCoordinator: SuperwallDelegate {
         guard purchasesConfigured else { return }
         if let userID {
             if Purchases.shared.appUserID != userID {
-                _ = try? await Purchases.shared.logIn(userID)
+                // An account RevenueCat already knows doesn't inherit what was bought while signed out.
+                let boughtSignedOut = Purchases.shared.isAnonymous && entitlementStore.isPro
+                let login = try? await Purchases.shared.logIn(userID)
+                guard !Task.isCancelled, clerk?.user?.id == userID else { return }
+                if boughtSignedOut, let login, login.customerInfo.entitlements["pro"]?.isActive != true {
+                    _ = try? await Purchases.shared.syncPurchases()
+                }
             }
             guard !Task.isCancelled, clerk?.user?.id == userID else { return }
             await synchronizeServerEntitlement()

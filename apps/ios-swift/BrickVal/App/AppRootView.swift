@@ -63,6 +63,11 @@ struct AppRootView: View {
                     .zIndex(1)
             }
         }
+        // Fades onboarding in and out, however it starts or ends.
+        .animation(
+            reduceMotion ? .easeOut(duration: 0.2) : .timingCurve(0.22, 1, 0.36, 1, duration: 0.6),
+            value: preferences.hasCompletedOnboarding && !preferences.isReplayingOnboarding
+        )
         .task(id: ObjectIdentifier(collectionStore)) {
             await prepare()
         }

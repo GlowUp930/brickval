@@ -15,6 +15,10 @@ struct ScanResultView: View {
     @Environment(CurrencyStore.self) private var currency
     @Environment(\.brickValAccent) private var accent
 
+    /// Onboarding shows parts of this screen with sample data: no saving, tracking or navigation.
+    enum Sample { case screen, prices }
+
+    private let sample: Sample?
     let reset: () -> Void
     let checkMatch: (() -> Void)?
     let scanAttemptID: String?
@@ -39,11 +43,21 @@ struct ScanResultView: View {
         checkMatch: (() -> Void)? = nil,
         scanAttemptID: String? = nil
     ) {
+        sample = nil
         self.reset = reset
         self.checkMatch = checkMatch
         self.scanAttemptID = scanAttemptID
         self.retryPricing = retryPricing
         _result = State(initialValue: result)
+    }
+
+    init(sample: Sample) {
+        self.sample = sample
+        reset = {}
+        checkMatch = nil
+        scanAttemptID = nil
+        retryPricing = nil
+        _result = State(initialValue: .sampleSet)
     }
 
     private var commonSource: String? {
@@ -76,6 +90,32 @@ struct ScanResultView: View {
     }
 
     var body: some View {
+        switch sample {
+        case .screen: sampleScreen
+        case .prices: marketPrices
+        case nil: resultScreen
+        }
+    }
+
+    private var sampleScreen: some View {
+        VStack(alignment: .leading, spacing: BrickValStyle.ScanResult.sectionGap) {
+            Text("Market Snapshot")
+                .font(.headline)
+                .foregroundStyle(BrickValStyle.ScanResult.textPrimary)
+                .frame(maxWidth: .infinity, minHeight: BrickValStyle.ScanResult.controlHeight)
+                .overlay(alignment: .trailing) {
+                    Text("Done").font(.headline).foregroundStyle(accent)
+                }
+                .padding(.bottom, -BrickValStyle.Primitive.space16)
+            productImage
+            identity
+        }
+        .padding(.horizontal, BrickValStyle.ScanResult.pageInset)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(BrickValStyle.ScanResult.canvas)
+    }
+
+    private var resultScreen: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: BrickValStyle.ScanResult.sectionGap) {
@@ -150,22 +190,28 @@ struct ScanResultView: View {
     }
 
     private var productImage: some View {
-        AsyncImage(url: result.imageURL) { phase in
-            switch phase {
-            case .success(let image): image.resizable().scaledToFit()
-            case .failure:
-                Image(systemName: "shippingbox")
-                    .font(.system(size: 56, weight: .light))
-                    .foregroundStyle(BrickValStyle.ScanResult.textSecondary)
-            case .empty:
-                SkeletonPlaceholder(
-                    cornerRadius: BrickValStyle.ScanResult.buttonRadius,
-                    fill: BrickValStyle.Primitive.gray200,
-                    highlight: BrickValStyle.Primitive.white
-                )
-                .frame(width: 180, height: 180)
-            @unknown default:
-                EmptyView()
+        Group {
+            if sample != nil {
+                Image("OnboardingSet").resizable().scaledToFit()
+            } else {
+                AsyncImage(url: result.imageURL) { phase in
+                    switch phase {
+                    case .success(let image): image.resizable().scaledToFit()
+                    case .failure:
+                        Image(systemName: "shippingbox")
+                            .font(.system(size: 56, weight: .light))
+                            .foregroundStyle(BrickValStyle.ScanResult.textSecondary)
+                    case .empty:
+                        SkeletonPlaceholder(
+                            cornerRadius: BrickValStyle.ScanResult.buttonRadius,
+                            fill: BrickValStyle.Primitive.gray200,
+                            highlight: BrickValStyle.Primitive.white
+                        )
+                        .frame(width: 180, height: 180)
+                    @unknown default:
+                        EmptyView()
+                    }
+                }
             }
         }
         .frame(maxWidth: .infinity)
@@ -217,7 +263,13 @@ struct ScanResultView: View {
                 priceColumn(title: "NEW", value: result.pricing.preferredNewValue, condition: .newSealed)
             }
             .frame(height: 78)
-            conversionCaption
+            if sample == nil {
+                conversionCaption
+            } else {
+                Text("Example")
+                    .font(.caption2)
+                    .foregroundStyle(BrickValStyle.ScanResult.textSecondary)
+            }
         }
         .resultSurface()
         .postHogNoMask()

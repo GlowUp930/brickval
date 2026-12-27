@@ -22,6 +22,8 @@ default.
   eligible for it.
 - The amount billed is the largest text in each plan. Close and Restore are
   always visible.
+- Anyone without Pro who reaches the access screen sees the paywall without
+  signing in first. It opens once per visit and can be closed.
 - If prices cannot load, the paywall says so and offers Try again.
 - The card's price and date are fixed samples and stay labelled "Example".
 

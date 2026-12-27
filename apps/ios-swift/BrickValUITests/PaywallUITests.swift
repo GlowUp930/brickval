@@ -39,7 +39,7 @@ final class PaywallUITests: XCTestCase {
     }
 
     func testRealPaywallOpensOverTheGateAndCloses() {
-        let app = launch(["-showHardAccessDemo", "-openPaywall"])
+        let app = launch(["-showHardAccessDemo"])
         let close = app.buttons["paywall.close"]
         XCTAssertTrue(close.waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["paywall.redeem"].isHittable)
@@ -48,8 +48,23 @@ final class PaywallUITests: XCTestCase {
         close.tap()
 
         XCTAssertTrue(close.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Sign in to upgrade"].isHittable)
+        XCTAssertTrue(app.buttons["hardAccess.viewProOptions"].isHittable)
         XCTAssertFalse(app.alerts.firstMatch.exists)
+    }
+
+    /// Updating keeps onboarding finished, so this launch is all an existing user sees.
+    func testUpdatedUserMeetsTheNewPaywallWithoutSigningIn() {
+        let app = launch(["-has_completed_onboarding", "YES"])
+        let close = app.buttons["paywall.close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 15), "The paywall should open by itself")
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+
+        XCTAssertTrue(app.otherElements["paywall.slab"].exists || app.staticTexts["paywall.slab"].exists)
+        XCTAssertFalse(app.staticTexts["Scan with BrickValue Pro"].exists)
+        XCTAssertTrue(app.buttons["hardAccess.signIn"].exists)
+        app.buttons["hardAccess.viewProOptions"].tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 5), "The offer should reopen without signing in")
     }
 
     private func launch(_ arguments: [String]) -> XCUIApplication {

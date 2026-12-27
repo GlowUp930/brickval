@@ -36,8 +36,6 @@ struct BrickValApp: App {
             ProcessInfo.processInfo.arguments.contains("-showSettingsRootDemo") {
             entitlementStore.update(isPro: true)
         }
-        // With -showHardAccessDemo, opens the paywall the way a finished onboarding scan does.
-        monetizationStore.pendingScanPaywall = ProcessInfo.processInfo.arguments.contains("-openPaywall")
 #endif
         let sdkCoordinator = AppSDKCoordinator(
             entitlementStore: entitlementStore,
@@ -139,8 +137,7 @@ struct BrickValApp: App {
         if !preferences.hasCompletedOnboarding ||
             preferences.isReplayingOnboarding ||
             ProcessInfo.processInfo.arguments.contains("-showOnboardingDemo") ||
-            ProcessInfo.processInfo.arguments.contains("-showOnboardingAccountDemo") ||
-            ProcessInfo.processInfo.arguments.contains("-showOnboardingDetailsDemo") {
+            ProcessInfo.processInfo.arguments.contains("-showOnboardingAccountDemo") {
             return preferences.isShowingDarkOnboarding ? .dark : .light
         }
         return entitlements.isPro ? preferences.theme.colorScheme : ThemePreference.dark.colorScheme
