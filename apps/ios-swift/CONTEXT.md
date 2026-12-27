@@ -2,6 +2,13 @@
 
 ## Version 1.17 (202): new onboarding, "flow C" — 2026-12-27
 
+Uploaded to TestFlight from commit `464d9df`; not submitted to App Review. The
+Release archive succeeded and all 330 unit tests passed. One cache test
+(`failedDownloadsCanRetryAndDiskCacheIsBounded`) failed once while the archive
+was building, because it waits about 200 ms for a low-priority cleanup, and
+passed on an idle machine. Real purchase, live camera and a physical iPhone
+were not tested.
+
 First launch and Replay app tour now show a longer story built from the approved
 design. The order is in `OnboardingStep`: video, goal, personal, method, answer,
 lot, timeSaved, marketData, personalScan, then account and referral.
