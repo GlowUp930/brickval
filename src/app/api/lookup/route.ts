@@ -173,7 +173,7 @@ export async function POST(req: NextRequest) {
         stock_used_details: stockUsedDetails,
       },
     };
-    await setCached(cacheKey, payload, LOOKUP_CACHE_TTL_HOURS);
+    after(() => setCached(cacheKey, payload, LOOKUP_CACHE_TTL_HOURS));
     return NextResponse.json(payload);
   }
 
@@ -266,7 +266,8 @@ export async function POST(req: NextRequest) {
     setInfo: resolvedSetInfo,
     pricing,
   };
-  await setCached(cacheKey, payload, LOOKUP_CACHE_TTL_HOURS);
+  // Save after replying so the cache cleanup and write do not delay the price.
+  after(() => setCached(cacheKey, payload, LOOKUP_CACHE_TTL_HOURS));
 
   return NextResponse.json({
     ...payload,
