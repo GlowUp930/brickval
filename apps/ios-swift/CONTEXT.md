@@ -2,7 +2,13 @@
 
 ## Version 1.17 (204): audit before App Review — 2026-12-28
 
-Build 204 is the one meant for App Review. It fixes what an audit of 203 found:
+Uploaded to App Store Connect from commit `a61c7c8` and meant for App Review. The
+Release archive succeeded; all 335 unit tests and all 45 screen tests passed on
+the 204 code, and the paywall and onboarding screen tests also passed on an iPad
+simulator. Real purchase, trial and restore, live camera and a physical iPhone
+were not tested.
+
+It fixes what an audit of 203 found:
 
 - The app's own privacy manifest never reached the app: `project.yml` excluded it.
   It now ships, with the file timestamp and system boot time reasons added.
