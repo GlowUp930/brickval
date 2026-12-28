@@ -114,10 +114,8 @@ struct CollectionView: View {
                         .padding(.top, BrickValStyle.Primitive.space16)
                         .padding(.trailing, 72)
 
-                    if visibleItems.isEmpty {
-                        emptyCollectionState
-                            .padding(.top, BrickValStyle.CollectionLayout.sectionTop)
-                    } else {
+                    // The filter stays reachable when it matches nothing.
+                    if !store.items.isEmpty {
                         HStack {
                             Text("Inventory")
                                 .font(.system(size: 22, weight: .bold))
@@ -136,9 +134,15 @@ struct CollectionView: View {
                                 .foregroundStyle(BrickValStyle.Semantic.textSecondary)
                                 .frame(minHeight: BrickValStyle.CollectionLayout.minimumTapTarget)
                             }
+                            .accessibilityIdentifier("collection.filter")
                         }
                         .padding(.top, BrickValStyle.CollectionLayout.sectionTop)
+                    }
 
+                    if visibleItems.isEmpty {
+                        emptyCollectionState
+                            .padding(.top, BrickValStyle.CollectionLayout.sectionTop)
+                    } else {
                         LazyVGrid(columns: gridColumns, alignment: .leading, spacing: BrickValStyle.Primitive.space16) {
                             ForEach(visibleItems) { item in
                                 NavigationLink(value: AppRoute.collectionItem(item.navigationItem)) {
@@ -343,7 +347,7 @@ struct CollectionView: View {
     }
 
     private var emptyCollectionState: some View {
-        let isEmpty = searchText.isEmpty
+        let isEmpty = store.items.isEmpty
         let stateColor = isEmpty ? accent : BrickValStyle.Semantic.textSecondary
 
         return VStack(spacing: BrickValStyle.Primitive.space12) {

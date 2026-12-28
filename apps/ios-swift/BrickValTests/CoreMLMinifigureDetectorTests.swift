@@ -1,6 +1,7 @@
 import CoreML
 import CoreVideo
 import Testing
+import UIKit
 @testable import BrickVal
 
 struct CoreMLMinifigureDetectorTests {
@@ -71,5 +72,20 @@ struct CoreMLMinifigureDetectorTests {
 
         #expect(result.modelVersion == CoreMLMinifigureDetector.bulkModelVersion)
         #expect(result.inferenceMilliseconds >= 0)
+    }
+
+    @Test func veryLargePhotosAreReducedBeforeScanning() async throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let photo = UIGraphicsImageRenderer(size: CGSize(width: 6_048, height: 8_064), format: format)
+            .jpegData(withCompressionQuality: 0.5) { context in
+                UIColor.gray.setFill()
+                context.fill(CGRect(x: 0, y: 0, width: 6_048, height: 8_064))
+            }
+
+        let source = try #require(await CoreMLMinifigureDetector().normalizedImage(from: photo)?.cgImage)
+
+        #expect(source.width == 3_072)
+        #expect(source.height == 4_096)
     }
 }

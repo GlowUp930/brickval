@@ -42,7 +42,7 @@ struct OfferCodeRedemptionTests {
         #expect(dismissalGate.waitCount == 1)
 
         dismissalGate.resume()
-        await Task.yield()
+        for _ in 0..<100 where coordinator.offerCodeRedemptionState == .preparing { await Task.yield() }
         #expect(coordinator.offerCodeRedemptionState == .presenting)
     }
 

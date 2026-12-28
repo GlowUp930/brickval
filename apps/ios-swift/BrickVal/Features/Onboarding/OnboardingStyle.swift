@@ -211,6 +211,7 @@ struct OnboardingHeader: View {
         .buttonStyle(OnboardingPressStyle())
         .foregroundStyle(ink)
         .padding(.horizontal, 12)
+        .clearOfWindowControls()
         .frame(height: Self.height)
         .frame(maxWidth: 520)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)

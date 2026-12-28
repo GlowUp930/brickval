@@ -99,6 +99,9 @@ final class PostHogAnalytics {
         // app displays account details, collection data, and user photos.
         config.sessionReplay = true
         config.sessionReplayConfig.screenshotMode = true
+        // Each picture holds the main thread for more than a frame, so take
+        // fewer than the default one a second to keep animations smooth.
+        config.sessionReplayConfig.throttleDelay = 3
         config.sessionReplayConfig.maskAllTextInputs = true
         config.sessionReplayConfig.maskAllImages = true
         config.sessionReplayConfig.maskAllSandboxedViews = true

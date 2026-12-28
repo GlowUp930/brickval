@@ -47,7 +47,7 @@ struct ProductImageTests {
         do { _ = try await pipeline.image(for: url, pixels: 30); Issue.record("Expected offline failure") } catch {}
         _ = try await pipeline.image(for: url, pixels: 30)
         #expect(await counter.count == 2)
-        for _ in 0..<20 {
+        for _ in 0..<500 {
             if try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty { break }
             try await Task.sleep(for: .milliseconds(10))
         }

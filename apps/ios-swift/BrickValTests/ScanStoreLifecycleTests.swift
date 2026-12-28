@@ -466,6 +466,39 @@ struct ScanStoreLifecycleTests {
     }
 
     @Test @MainActor
+    func leavingMidScanDoesNotLeaveThePhotoOverTheCamera() async throws {
+        let started = AsyncStream<Void>.makeStream()
+        var api = BrickValAPIClient.successfulLookupStub
+        api.scanMinifigure = { _ in
+            started.continuation.yield(())
+            try await Task.sleep(for: .seconds(60))
+            throw CancellationError()
+        }
+        let store = ScanStore(api: api)
+        let data = try recoveryImageData()
+        let scan = Task { await store.identifyGalleryImage(data) }
+        for await _ in started.stream { break }
+        #expect(store.frozenImageData != nil)
+
+        // What the scanner does when its tab or the app goes away.
+        scan.cancel()
+        await scan.value
+        await store.stopCamera()
+
+        #expect(store.frozenImageData == nil)
+    }
+
+    @Test @MainActor
+    func leavingTheAppKeepsOpenBulkResults() async throws {
+        let store = ScanStore(api: .successfulLookupStub)
+        store.configureBulkRecoveryDemo()
+
+        await store.stopCamera()
+
+        #expect(store.presentedBulkResults != nil && store.frozenImageData != nil)
+    }
+
+    @Test @MainActor
     func modeChangeDiscardsLateSingleScanResponse() async throws {
         let started = AsyncStream<Void>.makeStream()
         let resume = AsyncStream<Void>.makeStream()

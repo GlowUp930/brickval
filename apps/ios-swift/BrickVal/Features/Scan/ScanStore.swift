@@ -50,6 +50,7 @@ final class ScanStore {
     private(set) var singleMatches: [ScanReviewCandidate] = []
     var canRetryPhoto: Bool { intent == .single && retryPhoto != nil }
     @ObservationIgnored private var detectionRevision = 0
+    @ObservationIgnored private var cameraLoopGeneration = 0
     @ObservationIgnored private var lastAutomaticTarget: NormalizedBoundingBox?
     @ObservationIgnored private var absentFrames = 0
 
@@ -406,6 +407,8 @@ final class ScanStore {
     }
 
     func runCameraLoop() async {
+        cameraLoopGeneration &+= 1
+        let generation = cameraLoopGeneration
         phase = .preparingCamera
         authorizationStatus = await camera.authorizationStatus()
         if authorizationStatus == .notDetermined {
@@ -434,10 +437,15 @@ final class ScanStore {
         } catch {
             phase = .failed(error.localizedDescription)
         }
+        // A cancelled loop can still be waiting on a slow detection when the user
+        // comes back. It must not switch off the camera its successor has started.
+        guard generation == cameraLoopGeneration else { return }
         await stopCamera()
     }
 
     func stopCamera() async {
+        // Leaving cancels the scan, so its photo must not cover the live camera on return.
+        if presentedSheet == nil, presentedBulkResults == nil { setFrozenImageData(nil) }
         await camera.stop()
         await motion.stop()
         isTorchEnabled = false

@@ -55,6 +55,27 @@ final class CollectionPerformanceUITests: XCTestCase {
         XCTAssertTrue(app.buttons["New"].isSelected)
     }
 
+    func testAFilterWithNoMatchesCanBeChangedBack() {
+        let app = XCUIApplication()
+        // The demo collection holds two sets and no minifigures.
+        app.launchArguments = ["-showCollectionHistoryDemo", "-showProGatingDemo", "-brickval_language_override", "en",
+                               "-brickval_collection_tips_seen", "YES"]
+        app.launch()
+        let filter = app.buttons["collection.filter"]
+        XCTAssertTrue(app.staticTexts["Collection"].waitForExistence(timeout: 10))
+        for _ in 0..<6 where !filter.isHittable { marginScroll(app, up: true) }
+        XCTAssertTrue(filter.isHittable)
+        filter.tap()
+        app.buttons["Minifigures"].tap()
+
+        XCTAssertTrue(app.staticTexts["No matching items"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.staticTexts["Your collection is empty"].exists)
+        XCTAssertTrue(filter.isHittable)
+        filter.tap()
+        app.buttons["All"].tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Tintin Moon Rocket")).firstMatch.waitForExistence(timeout: 3))
+    }
+
     private func marginScroll(_ app: XCUIApplication, up: Bool) {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: up ? 0.8 : 0.3))
             .press(forDuration: 0.03, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: up ? 0.3 : 0.8)))

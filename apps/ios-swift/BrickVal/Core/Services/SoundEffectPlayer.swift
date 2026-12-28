@@ -4,7 +4,7 @@ import OSLog
 
 @MainActor
 final class SoundEffectPlayer {
-    enum Effect {
+    enum Effect: Sendable {
         case cashRegister
         case bulkModePowerUp
         case bulkResultCashRegister
@@ -26,11 +26,20 @@ final class SoundEffectPlayer {
     }
 
     var isEnabled = true
-    private var players: [Effect: [AVAudioPlayer]] = [:]
-    private let logger = Logger(subsystem: "com.brickval.app", category: "SoundEffects")
+    private let playback = SoundEffectPlayback()
 
+    /// Starting audio can take a third of a second, so it never runs on the main thread.
     func play(_ effect: Effect) {
         guard isEnabled else { return }
+        Task { await playback.play(effect) }
+    }
+}
+
+private actor SoundEffectPlayback {
+    private var players: [SoundEffectPlayer.Effect: [AVAudioPlayer]] = [:]
+    private let logger = Logger(subsystem: "com.brickval.app", category: "SoundEffects")
+
+    func play(_ effect: SoundEffectPlayer.Effect) {
         guard let url = Bundle.main.url(
             forResource: effect.resourceName,
             withExtension: effect.fileExtension

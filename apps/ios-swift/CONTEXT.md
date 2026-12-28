@@ -1,5 +1,30 @@
 # BrickVal Native iOS Context
 
+## Version 1.17 (204): audit before App Review — 2026-12-28
+
+Build 204 is the one meant for App Review. It fixes what an audit of 203 found:
+
+- The app's own privacy manifest never reached the app: `project.yml` excluded it.
+  It now ships, with the file timestamp and system boot time reasons added.
+  Product interaction is declared as linked, because PostHog events carry the user ID.
+- Leaving the app in the middle of a scan left the photo over the live camera.
+  Leaving and coming back quickly could also stop the camera that had just
+  started; only the newest camera loop may stop it now.
+- A collection filter with no matches hid the filter menu, so the collection
+  looked empty until the app was reopened.
+- A bulk photo above 4,096 pixels is reduced before detection. A 48-megapixel
+  photo peaked at 810 MB in the simulator and now peaks at 406 MB, with the same
+  figures found. Crops sent for identification still come from the full photo.
+- Starting audio blocked the main thread for 0.33 seconds at the first price
+  reveal. Sounds now play from their own actor.
+- iPadOS draws window buttons over the top left corner of an iPhone app, which hid
+  Close on the paywall and Back in onboarding. Both rows now move aside.
+- Session replay takes one picture every three seconds instead of every second.
+  Each one held the main thread for about 24 ms in the simulator.
+
+The App Store text and review notes are in
+[docs/release-1.17-204.md](docs/release-1.17-204.md).
+
 ## Version 1.17 (203): guess replies and trial terms — 2026-12-28
 
 Uploaded to TestFlight from commit `3424c71`; not submitted to App Review. The

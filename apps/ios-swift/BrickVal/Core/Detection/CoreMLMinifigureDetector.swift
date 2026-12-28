@@ -10,6 +10,10 @@ actor CoreMLMinifigureDetector: MinifigureDetecting, BulkFrameDetecting, BulkPho
     static let minimumConfidence = 0.30
     static let frameEdgeMargin = 0.03
 
+    /// Even the smallest tile of a photo this size fills the model's 1024-pixel
+    /// input. A larger photo costs hundreds of megabytes and finds nothing more.
+    static let maximumBulkSourceDimension = 4096
+
     private static let bulkModelRequiredInputs: Set<String> = [
         "image",
         "iouThreshold",
@@ -144,8 +148,10 @@ actor CoreMLMinifigureDetector: MinifigureDetecting, BulkFrameDetecting, BulkPho
             guard let tile else { continue }
             let request = VNCoreMLRequest(model: try bulkModel())
             request.imageCropAndScaleOption = .scaleFit
-            let handler = VNImageRequestHandler(cgImage: tile, orientation: .up, options: [:])
-            try handler.perform([request])
+            // One photo is about a hundred passes. Free each one's buffers as it ends.
+            try autoreleasepool {
+                try VNImageRequestHandler(cgImage: tile, orientation: .up, options: [:]).perform([request])
+            }
 
             let tileWidth = CGFloat(tile.width)
             let tileHeight = CGFloat(tile.height)
@@ -233,7 +239,18 @@ actor CoreMLMinifigureDetector: MinifigureDetecting, BulkFrameDetecting, BulkPho
         }
     }
 
-    private func normalizedImage(from data: Data) -> UIImage? {
+    func normalizedImage(from data: Data) -> UIImage? {
+        if let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+           let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+           let width = properties[kCGImagePropertyPixelWidth] as? Int,
+           let height = properties[kCGImagePropertyPixelHeight] as? Int,
+           max(width, height) > Self.maximumBulkSourceDimension {
+            return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: Self.maximumBulkSourceDimension,
+            ] as CFDictionary).map { UIImage(cgImage: $0) }
+        }
         guard let image = UIImage(data: data), image.cgImage != nil else { return nil }
         guard image.imageOrientation != .up else { return image }
 

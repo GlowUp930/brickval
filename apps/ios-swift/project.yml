@@ -45,12 +45,6 @@ targets:
         excludes:
           - Resources/Info.plist
           - Resources/BrickVal.entitlements
-          - Resources/PrivacyInfo.xcprivacy
-    resources:
-      - path: BrickVal/Resources
-        excludes:
-          - Info.plist
-          - BrickVal.entitlements
     configFiles:
       Debug: Configuration/Debug.xcconfig
       Release: Configuration/Release.xcconfig
@@ -81,7 +75,7 @@ targets:
         TARGETED_DEVICE_FAMILY: 1
         SUPPORTS_MACCATALYST: NO
         MARKETING_VERSION: 1.17
-        CURRENT_PROJECT_VERSION: 203
+        CURRENT_PROJECT_VERSION: 204
       configs:
         Debug:
           APS_ENVIRONMENT: development

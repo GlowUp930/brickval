@@ -640,6 +640,7 @@ private struct OnboardingAccountScreen: View {
 
                 OnboardingProgressBar(currentIndex: 0, stepCount: 2)
             }
+            .clearOfWindowControls()
 
             Text("Save your progress")
                 .font(.system(.largeTitle, design: .rounded, weight: .bold))
@@ -786,6 +787,7 @@ private struct OnboardingReferralScreen: View {
 
                 OnboardingProgressBar(currentIndex: 1, stepCount: 2)
             }
+            .clearOfWindowControls()
 
             Text("Have an invite code?")
                 .font(.system(.largeTitle, design: .rounded, weight: .bold))

@@ -37,6 +37,7 @@ struct PaywallView: View {
             ScrollView {
                 VStack(spacing: 0) {
                     topBar
+                        .padding(.leading, windowControlsWidth(proxy))
                         .zIndex(1)
                     PaywallSlabStage()
                         .frame(minHeight: 236, maxHeight: .infinity)
@@ -62,6 +63,13 @@ struct PaywallView: View {
         .alert(model.notice ?? "", isPresented: noticeBinding) {
             Button("OK", role: .cancel) {}
         }
+    }
+
+    /// iPadOS draws its window buttons over the top left corner of an iPhone app,
+    /// which hid Close. The shared modifier has no effect inside a scroll view.
+    private func windowControlsWidth(_ proxy: GeometryProxy) -> CGFloat {
+        guard #available(iOS 26.0, *) else { return 0 }
+        return proxy.containerCornerInsets.topLeading.width
     }
 
     private var noticeBinding: Binding<Bool> {
