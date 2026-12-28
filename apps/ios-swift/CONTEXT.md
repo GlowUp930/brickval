@@ -1,5 +1,15 @@
 # BrickVal Native iOS Context
 
+## Version 1.17 (203): guess replies and trial terms — 2026-12-28
+
+- The lot demo answers every guess. A wrong one says how far off it was, and the
+  line below depends on the goal (`PrimaryGoal.lotReply`). Build 202 answered only
+  the right range.
+- The paywall says "7-day free trial" on yearly, "No free trial" on monthly, and
+  when the first payment is taken. Someone who has already had the trial reads
+  "7-day trial used" (`PaywallTrial`). Build 202 showed that person nothing about
+  trials at all. `-paywallTrialUsed` shows that state with `-showPaywallDemo`.
+
 ## Version 1.17 (202): new onboarding, "flow C" — 2026-12-27
 
 Uploaded to TestFlight from commit `464d9df`; not submitted to App Review. The

@@ -120,7 +120,7 @@ final class RevenueCatPurchaseController: PurchaseController, OfferCodeRedemptio
         return PaywallOffer(
             yearly: yearly,
             monthly: monthly,
-            trialEligibleProductIDs: Set(eligibility.filter { $0.value.status == .eligible }.keys)
+            trialStatus: eligibility.mapValues(\.status)
         )
     }
 

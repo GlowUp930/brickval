@@ -210,8 +210,13 @@ final class ScannerProcessingLayoutUITests: XCTestCase {
         app.buttons["answer.continue"].tap()
 
         XCTAssertTrue(app.buttons["lot.guess.2"].waitForExistence(timeout: 4))
-        app.buttons["lot.guess.2"].tap()
+        app.buttons["lot.guess.1"].tap()
         XCTAssertTrue(app.buttons["lot.continue"].waitForExistence(timeout: 14))
+        // A wrong guess gets an answer too: how far off it was, and what that means for a reseller.
+        XCTAssertTrue(app.staticTexts["Worth $14+ more than you guessed!"].exists)
+        XCTAssertTrue(app.staticTexts["Sell on a guess and you give that away."].exists)
+        XCTAssertFalse(app.staticTexts["You got it!"].exists)
+        capture("Lot, guessed too low")
         app.buttons["lot.continue"].tap()
 
         XCTAssertTrue(app.staticTexts["You do the selling.\nWe’ll check the prices."].waitForExistence(timeout: 4))

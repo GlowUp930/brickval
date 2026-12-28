@@ -146,6 +146,16 @@ extension PrimaryGoal {
         }
     }
 
+    /// What their guess at the lot value means for someone with this goal.
+    func lotReply(guessedRight: Bool) -> LocalizedStringKey {
+        switch self {
+        case .catalog: guessedRight ? "Good eye. Now picture your whole collection." : "Your own collection could surprise you too."
+        case .oldBox: guessedRight ? "Good eye. You’d never give this box away." : "Always check before you let a box go."
+        case .dealCheck: guessedRight ? "Good eye. You’d have spotted this deal." : "That gap is where the good deals hide."
+        case .resell: guessedRight ? "Good eye. You’d have priced this lot right." : "Sell on a guess and you give that away."
+        }
+    }
+
     var timeSavedHeadline: LocalizedStringKey {
         switch self {
         case .catalog: "You do the collecting.\nWe’ll check the prices."

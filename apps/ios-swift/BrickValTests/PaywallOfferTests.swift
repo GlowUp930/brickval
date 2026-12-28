@@ -27,11 +27,16 @@ struct PaywallOfferTests {
         #expect(offer.plans.map(\.period) == [.yearly, .monthly])
     }
 
-    @Test func trialIsOnlyOfferedToEligiblePeople() {
-        #expect(offer(yearly: "49.99", monthly: "5.99", eligible: [yearlyID]).yearly?.trialDays == 7)
-        #expect(offer(yearly: "49.99", monthly: "5.99", eligible: []).yearly?.trialDays == nil)
-        // Monthly has no introductory offer, whatever the eligibility says.
-        #expect(offer(yearly: "49.99", monthly: "5.99", eligible: [yearlyID, monthlyID]).monthly?.trialDays == nil)
+    @Test func trialIsOnlyOfferedToPeopleWhoCanStillHaveIt() {
+        func trial(_ status: IntroEligibilityStatus) -> PaywallTrial? {
+            offer(yearly: "49.99", monthly: "5.99", status: [yearlyID: status]).yearly?.trial
+        }
+        #expect(trial(.eligible) == .available(days: 7))
+        #expect(trial(.ineligible) == .used(days: 7))
+        #expect(trial(.unknown) == nil)
+        #expect(offer(yearly: "49.99", monthly: "5.99").yearly?.trial == nil)
+        // Monthly has no introductory offer, whatever the status says.
+        #expect(offer(yearly: "49.99", monthly: "5.99", status: [monthlyID: .eligible]).monthly?.trial == nil)
     }
 
     @Test func weekLongTrialIsShownInDaysAndPaidIntroIsNotCalledATrial() {
@@ -44,15 +49,15 @@ struct PaywallOfferTests {
             subscriptionPeriod: SubscriptionPeriod(value: 1, unit: .week), numberOfPeriods: 1, type: .introductory
         )
 
-        #expect(offer(yearly: "49.99", monthly: nil, intro: week, eligible: [yearlyID]).yearly?.trialDays == 7)
-        #expect(offer(yearly: "49.99", monthly: nil, intro: paid, eligible: [yearlyID]).yearly?.trialDays == nil)
+        #expect(offer(yearly: "49.99", monthly: nil, intro: week, status: [yearlyID: .eligible]).yearly?.trial == .available(days: 7))
+        #expect(offer(yearly: "49.99", monthly: nil, intro: paid, status: [yearlyID: .eligible]).yearly?.trial == nil)
     }
 
     private func offer(
         yearly: String?,
         monthly: String?,
         intro: TestStoreProductDiscount? = nil,
-        eligible: Set<String> = []
+        status: [String: IntroEligibilityStatus] = [:]
     ) -> PaywallOffer {
         let sevenDays = TestStoreProductDiscount(
             identifier: "trial", price: 0, localizedPriceString: "$0.00", paymentMode: .freeTrial,
@@ -61,7 +66,7 @@ struct PaywallOfferTests {
         return PaywallOffer(
             yearly: yearly.map { product(yearlyID, price: $0, unit: .year, intro: intro ?? sevenDays) },
             monthly: monthly.map { product(monthlyID, price: $0, unit: .month, intro: nil) },
-            trialEligibleProductIDs: eligible
+            trialStatus: status
         )
     }
 

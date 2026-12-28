@@ -11,23 +11,33 @@ final class PaywallUITests: XCTestCase {
         XCTAssertTrue(yearly.waitForExistence(timeout: 10))
         XCTAssertTrue(yearly.isSelected)
         XCTAssertEqual(action.label, "Start 7-day free trial")
+        XCTAssertTrue(yearly.label.contains("7-day free trial"))
+        XCTAssertTrue(monthly.label.contains("No free trial"))
+        XCTAssertTrue(app.staticTexts["7 days free, then $49.99 a year. Cancel anytime."].exists)
+        capture("Yearly")
 
         monthly.tap()
         XCTAssertTrue(monthly.isSelected)
         XCTAssertFalse(yearly.isSelected)
         XCTAssertEqual(action.label, "Subscribe for $5.99 a month")
+        XCTAssertTrue(app.staticTexts["Billed today. Cancel anytime."].exists)
+        capture("Monthly")
 
         action.tap()
         XCTAssertTrue(app.alerts["Your purchase is pending approval."].waitForExistence(timeout: 5))
     }
 
-    func testTrialIsNeverMentionedToSomeoneWhoCannotHaveOne() {
-        let app = launch(["-showPaywallDemo", "-paywallNoTrial"])
-        let action = app.buttons["paywall.continue"]
-        XCTAssertTrue(app.buttons["paywall.plan.yearly"].waitForExistence(timeout: 10))
-        XCTAssertEqual(action.label, "Subscribe for $49.99 a year")
-        let trialText = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'free'"))
-        XCTAssertEqual(trialText.count, 0)
+    /// Apple gives each person one trial, so promising another would charge them by surprise.
+    func testSomeoneWhoHadTheTrialIsToldInsteadOfOfferedAnother() {
+        let app = launch(["-showPaywallDemo", "-paywallTrialUsed"])
+        let yearly = app.buttons["paywall.plan.yearly"]
+        XCTAssertTrue(yearly.waitForExistence(timeout: 10))
+        XCTAssertTrue(yearly.label.contains("7-day trial used"))
+        XCTAssertTrue(app.buttons["paywall.plan.monthly"].label.contains("No free trial"))
+        XCTAssertEqual(app.buttons["paywall.continue"].label, "Subscribe for $49.99 a year")
+        XCTAssertTrue(app.staticTexts["Billed today. Cancel anytime."].exists)
+        XCTAssertFalse(app.staticTexts["7 days free, then $49.99 a year. Cancel anytime."].exists)
+        capture("Trial used")
     }
 
     func testPriceFailureOffersARetry() {
@@ -65,6 +75,13 @@ final class PaywallUITests: XCTestCase {
         XCTAssertTrue(app.buttons["hardAccess.signIn"].exists)
         app.buttons["hardAccess.viewProOptions"].tap()
         XCTAssertTrue(close.waitForExistence(timeout: 5), "The offer should reopen without signing in")
+    }
+
+    private func capture(_ name: String) {
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
     }
 
     private func launch(_ arguments: [String]) -> XCUIApplication {

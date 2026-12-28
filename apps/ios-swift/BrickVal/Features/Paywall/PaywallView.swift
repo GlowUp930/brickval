@@ -124,6 +124,14 @@ struct PaywallView: View {
             callToAction
                 .padding(.top, 12)
 
+            if let plan = model.selectedPlan {
+                terms(plan)
+                    .font(.system(size: smallSize, weight: .semibold))
+                    .foregroundStyle(PaywallStyle.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 10)
+            }
+
             links
         }
         .multilineTextAlignment(.center)
@@ -192,16 +200,19 @@ struct PaywallView: View {
                 Text(priceLine(plan))
                     .minimumScaleFactor(0.6)
 
-                if offer.plans.contains(where: { $0.trialDays != nil }) {
+                if offer.plans.contains(where: { $0.trial != nil }) {
                     Group {
-                        if let days = plan.trialDays {
-                            Text("\(days) days free first")
-                        } else {
-                            Text("No free trial").foregroundStyle(PaywallStyle.secondaryText)
+                        switch plan.trial {
+                        case .available(let days):
+                            Text("\(days)-day free trial")
+                                .fontWeight(.bold)
+                                .foregroundStyle(PaywallStyle.gold)
+                        case .used(let days): Text("\(days)-day trial used")
+                        case nil: Text("No free trial")
                         }
                     }
                     .font(.system(size: smallSize, weight: .semibold))
-                    .foregroundStyle(Color(red: 0.847, green: 0.812, blue: 0.733))
+                    .foregroundStyle(PaywallStyle.secondaryText)
                     .minimumScaleFactor(0.7)
                 }
             }
@@ -276,10 +287,18 @@ struct PaywallView: View {
 
     private var callToActionTitle: Text {
         guard let plan = model.selectedPlan else { return Text("Try again") }
-        if let days = plan.trialDays { return Text("Start \(days)-day free trial") }
+        if case .available(let days) = plan.trial { return Text("Start \(days)-day free trial") }
         return plan.period == .yearly
             ? Text("Subscribe for \(plan.localizedPrice) a year")
             : Text("Subscribe for \(plan.localizedPrice) a month")
+    }
+
+    /// When the money moves, right under the button that moves it.
+    private func terms(_ plan: PaywallPlan) -> Text {
+        if case .available(let days) = plan.trial {
+            return Text("\(days) days free, then \(plan.localizedPrice) a year. Cancel anytime.")
+        }
+        return Text("Billed today. Cancel anytime.")
     }
 
     private var links: some View {
@@ -374,7 +393,7 @@ struct PaywallBackdrop: View {
 
 #if DEBUG
 /// Opens the paywall with sample prices so every state can be checked without
-/// the App Store: `-showPaywallDemo`, plus `-paywallNoTrial`, `-paywallLoading`
+/// the App Store: `-showPaywallDemo`, plus `-paywallTrialUsed`, `-paywallLoading`
 /// or `-paywallError`.
 struct PaywallDemoView: View {
     @State private var model = PaywallModel(
@@ -398,9 +417,9 @@ private final class PaywallDemoStore: PaywallStore {
         return PaywallOffer(
             yearly: PaywallPlan(
                 id: "yearly", period: .yearly, price: 49.99, localizedPrice: "$49.99",
-                trialDays: arguments.contains("-paywallNoTrial") ? nil : 7
+                trial: arguments.contains("-paywallTrialUsed") ? .used(days: 7) : .available(days: 7)
             ),
-            monthly: PaywallPlan(id: "monthly", period: .monthly, price: 5.99, localizedPrice: "$5.99", trialDays: nil)
+            monthly: PaywallPlan(id: "monthly", period: .monthly, price: 5.99, localizedPrice: "$5.99", trial: nil)
         )
     }
 

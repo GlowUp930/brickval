@@ -83,12 +83,14 @@ struct OnboardingView: View {
                         .transition(OnboardingMotion.handoff)
                 }
             case .lot:
-                OnboardingLotDemo(guess: $lotGuess, finish: { go(to: .timeSaved) }) { action in
-                    var properties = stepAnalyticsProperties(for: .lot)
-                    properties["action"] = action
-                    coordinator?.analytics.capture("onboarding_lot_demo", properties: properties)
+                if let goal {
+                    OnboardingLotDemo(goal: goal, guess: $lotGuess, finish: { go(to: .timeSaved) }) { action in
+                        var properties = stepAnalyticsProperties(for: .lot)
+                        properties["action"] = action
+                        coordinator?.analytics.capture("onboarding_lot_demo", properties: properties)
+                    }
+                    .transition(OnboardingMotion.handoff)
                 }
-                .transition(OnboardingMotion.handoff)
             case .timeSaved:
                 OnboardingTimeSavedView(
                     isReturning: hasSeenTimeSaved,
@@ -973,6 +975,7 @@ private final class PlayerLayerView: UIView {
 
 // Fixed sample only. No scanner access, uploads, collection writes or live scan events.
 private struct OnboardingLotDemo: View {
+    let goal: PrimaryGoal
     @Binding var guess: Int?
     let finish: () -> Void
     let track: (String) -> Void
@@ -1003,6 +1006,11 @@ private struct OnboardingLotDemo: View {
     private var bestPrice: String { usd(best) }
     private var complete: Bool { stage == .completed }
     private var choosing: Bool { guess == nil }
+    /// Whole dollars above the top of the range they picked. Nil in the last range, which is the right one.
+    private var missedBy: Int? {
+        guard let guess, guess < 2 else { return nil }
+        return total / 100 - [40, 79][guess]
+    }
 
     var body: some View {
         OnboardingScreen { height in
@@ -1081,15 +1089,22 @@ private struct OnboardingLotDemo: View {
                 .accessibilityIdentifier("lot.guess.\(i)")
             }
         } else if complete {
-            VStack(spacing: 2) {
-                if guess == (total < 4000 ? 0 : total < 8000 ? 1 : 2) {
-                    Text("You got it!").font(.title3.bold())
+            VStack(spacing: 4) {
+                Group {
+                    if let missedBy {
+                        Text("Worth \("$\(missedBy)")+ more than you guessed!")
+                    } else {
+                        Text("You got it!")
+                    }
                 }
-                Text("Top find \(bestPrice)")
-                    .font(.headline)
-                    .foregroundStyle(OnboardingPalette.deepAmber)
+                .font(.title3.bold())
+                Text(goal.lotReply(guessedRight: missedBy == nil))
+                    .font(.subheadline)
+                    .foregroundStyle(OnboardingPalette.grey)
             }
-            .padding(.bottom, 4)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.bottom, 6)
             OnboardingActionButton(title: "See how much time that saves") {
                 track("continue")
                 finish()

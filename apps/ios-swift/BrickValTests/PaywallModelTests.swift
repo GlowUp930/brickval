@@ -183,7 +183,7 @@ final class FakePaywallStore: PaywallStore {
 
 extension PaywallOffer {
     static let sample = PaywallOffer(
-        yearly: PaywallPlan(id: "com.brickval.app.pro.yearly", period: .yearly, price: 49.99, localizedPrice: "$49.99", trialDays: 7),
-        monthly: PaywallPlan(id: "com.brickval.app.pro.monthly", period: .monthly, price: 5.99, localizedPrice: "$5.99", trialDays: nil)
+        yearly: PaywallPlan(id: "com.brickval.app.pro.yearly", period: .yearly, price: 49.99, localizedPrice: "$49.99", trial: .available(days: 7)),
+        monthly: PaywallPlan(id: "com.brickval.app.pro.monthly", period: .monthly, price: 5.99, localizedPrice: "$5.99", trial: nil)
     )
 }

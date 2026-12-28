@@ -1,6 +1,13 @@
 import Foundation
 import RevenueCat
 
+enum PaywallTrial: Equatable, Sendable {
+    /// Apple confirmed this person can still start the free trial.
+    case available(days: Int)
+    /// This person has already had it. Apple gives one per subscription group.
+    case used(days: Int)
+}
+
 struct PaywallPlan: Equatable, Identifiable, Sendable {
     enum Period: String, Sendable {
         case yearly
@@ -12,8 +19,8 @@ struct PaywallPlan: Equatable, Identifiable, Sendable {
     let period: Period
     let price: Decimal
     let localizedPrice: String
-    /// Nil unless Apple confirmed this person can still start the free trial.
-    let trialDays: Int?
+    /// Nil when the plan has no free trial, or Apple couldn't say whether it was used.
+    let trial: PaywallTrial?
 }
 
 struct PaywallOffer: Equatable, Sendable {
@@ -37,7 +44,15 @@ struct PaywallOffer: Equatable, Sendable {
 }
 
 extension PaywallOffer {
-    init(yearly: StoreProduct?, monthly: StoreProduct?, trialEligibleProductIDs: Set<String>) {
+    init(yearly: StoreProduct?, monthly: StoreProduct?, trialStatus: [String: IntroEligibilityStatus]) {
+        func trial(_ product: StoreProduct) -> PaywallTrial? {
+            guard let days = product.introductoryDiscount?.freeTrialDays else { return nil }
+            switch trialStatus[product.productIdentifier] {
+            case .eligible: return .available(days: days)
+            case .ineligible: return .used(days: days)
+            default: return nil
+            }
+        }
         func plan(_ product: StoreProduct?, _ period: PaywallPlan.Period) -> PaywallPlan? {
             product.map {
                 PaywallPlan(
@@ -45,7 +60,7 @@ extension PaywallOffer {
                     period: period,
                     price: $0.price,
                     localizedPrice: $0.localizedPriceString,
-                    trialDays: trialEligibleProductIDs.contains($0.productIdentifier) ? $0.introductoryDiscount?.freeTrialDays : nil
+                    trial: trial($0)
                 )
             }
         }

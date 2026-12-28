@@ -18,8 +18,11 @@ default.
 
 - Prices, currency and trial length come from RevenueCat's current offering.
   The saving is calculated from those two prices and rounded down.
-- A free trial is mentioned only when Apple reports that this customer is
-  eligible for it.
+- A free trial is offered only when Apple reports that this customer can still
+  have it. Someone who has had it reads "7-day trial used", because offering
+  another would charge them by surprise. If Apple can't say, nothing is shown.
+- Each plan states its trial, and the monthly plan says "No free trial". The line
+  under the button says when the first payment is taken.
 - The amount billed is the largest text in each plan. Close and Restore are
   always visible.
 - Anyone without Pro who reaches the access screen sees the paywall without
