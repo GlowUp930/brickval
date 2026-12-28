@@ -2,6 +2,12 @@
 
 ## Version 1.17 (203): guess replies and trial terms — 2026-12-28
 
+Uploaded to TestFlight from commit `3424c71`; not submitted to App Review. The
+Release archive succeeded and all 330 unit tests passed on the 203 code. The
+paywall and onboarding screen tests passed before the build number changed. Real
+purchase, trial and restore, live camera and a physical iPhone were not tested,
+and no native speaker has checked the new translations.
+
 - The lot demo answers every guess. A wrong one says how far off it was, and the
   line below depends on the goal (`PrimaryGoal.lotReply`). Build 202 answered only
   the right range.
