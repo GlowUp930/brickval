@@ -13,6 +13,7 @@ import { sortByMostRecentDate } from "@/lib/sort-transactions";
 import type { ComputedPricing, EbaySale, SetInfo } from "@/types/market";
 
 const LOOKUP_CACHE_TTL_HOURS = 24;
+const MISSING_RRP_CACHE_TTL_HOURS = 1 / 6; // 10 minutes
 
 function lookupCacheKey(mode: string, identifier: string, colorId?: number | string) {
   return mode === "part"
@@ -207,6 +208,7 @@ export async function POST(req: NextRequest) {
   // Fetch eBay + BrickLink + Brickset in parallel — track whether failures occurred
   let ebayFailed = false;
   let brickLinkFailed = false;
+  let rrpFailed = false;
 
   const [ebayData, brickLinkData, rrpUsd] = await Promise.all([
     getEbayMarketData(setNumber, ratesWithFallbacks).catch(() => {
@@ -218,7 +220,10 @@ export async function POST(req: NextRequest) {
       console.warn("[lookup] BrickLink fetch failed:", err);
       return null;
     }),
-    getBricksetRrp(setNumber).catch(() => null),
+    getBricksetRrp(setNumber).catch(() => {
+      rrpFailed = true;
+      return null;
+    }),
   ]);
 
   // Check for ANY data — including stock listings (not just sold)
@@ -267,7 +272,8 @@ export async function POST(req: NextRequest) {
     pricing,
   };
   // Save after replying so the cache cleanup and write do not delay the price.
-  after(() => setCached(cacheKey, payload, LOOKUP_CACHE_TTL_HOURS));
+  // Without the RRP, keep the answer only briefly so the RRP can appear soon.
+  after(() => setCached(cacheKey, payload, rrpFailed ? MISSING_RRP_CACHE_TTL_HOURS : LOOKUP_CACHE_TTL_HOURS));
 
   return NextResponse.json({
     ...payload,
