@@ -1,5 +1,18 @@
 # BrickVal Native iOS Context
 
+## Version 1.17.1 (205): paywall and offer code fixes — 2026-12-30
+
+Uploaded to App Store Connect from commit `75864d1`; not submitted to App Review.
+The Release archive succeeded, and all 339 unit tests, all 46 screen tests and the
+localization audit passed. Apple's processing and the TestFlight groups have not
+been checked, because the site asked for sign-in. Real purchase, trial, restore,
+a real offer code and a physical iPhone were not tested. The archive is
+`~/Library/Developer/Xcode/Archives/2026-12-30/BrickVal 1.17.1 (205).xcarchive`.
+
+It fixes the two faults below, and tags purchases with the paywall they started
+from, in app events and as the RevenueCat attribute `purchase_paywall`
+([ADR 0006](docs/decisions/0006-native-paywall.md)).
+
 ## After 1.17 (204): silent wait before the offer code form — 2026-12-30
 
 Fixed in 1.17.1 (205). After "Redeem offer code", Apple's form can
