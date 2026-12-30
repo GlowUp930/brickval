@@ -94,7 +94,7 @@ struct PurchaseAttemptTests {
 
     @Test func paywallViewIDStaysWithAttemptAfterPaywallCloses() async throws {
         let harness = Harness()
-        harness.controller.setPaywallViewID("view-1")
+        harness.controller.setPaywall(name: "collector_slab", viewID: "view-1")
         let result = await harness.controller.performPurchase(productID: productID) {
             harness.controller.setPurchasePlacement(nil)
             throw Product.PurchaseError.purchaseNotAllowed
@@ -103,8 +103,40 @@ struct PurchaseAttemptTests {
         #expect(harness.events.first?["paywall_view_id"] as? String == "view-1")
         #expect(harness.events.last?["paywall_view_id"] as? String == "view-1")
         #expect(harness.controller.paywallViewID == "view-1")
-        harness.controller.clearPaywallViewID()
+        harness.controller.clearPaywall()
         #expect(harness.controller.paywallViewID == nil)
+        #expect(harness.controller.paywallName == nil)
+    }
+
+    @Test func purchaseIsTaggedWithThePaywallItStartedOn() async {
+        let harness = Harness()
+        harness.controller.setPaywall(name: "collector_slab", viewID: "view-1")
+
+        _ = await harness.controller.performPurchase(productID: productID) {
+            harness.controller.clearPaywall()
+            return RevenueCatPurchaseOutcome(userCancelled: false, customerInfo: customerInfo())
+        }
+
+        #expect(harness.events.map { $0["paywall"] as? String } == ["collector_slab", "collector_slab"])
+        #expect(harness.taggedPaywalls == ["collector_slab"])
+    }
+
+    /// RevenueCat reports revenue by a customer's latest tag, so only a purchase may change it.
+    @Test func customerIsNotRetaggedWithoutAPurchase() async {
+        let harness = Harness()
+        harness.controller.setPaywall(name: "collector_slab", viewID: "view-1")
+
+        _ = await harness.controller.performPurchase(productID: productID) {
+            RevenueCatPurchaseOutcome(userCancelled: true, customerInfo: customerInfo())
+        }
+        _ = await harness.controller.performPurchase(productID: productID) {
+            throw Product.PurchaseError.purchaseNotAllowed
+        }
+        _ = await harness.controller.performRestoration { customerInfo() }
+
+        #expect(harness.events.count == 6)
+        #expect(harness.events.allSatisfy { $0["paywall"] as? String == "collector_slab" })
+        #expect(harness.taggedPaywalls.isEmpty)
     }
 
     @Test func confirmedProActivationIsOnlyRecordedOnInactiveToActiveTransition() async {
@@ -242,6 +274,7 @@ struct PurchaseAttemptTests {
         let entitlements: BrickVal.EntitlementStore
         let reporter = Reporter()
         var events: [[String: Any]] = []
+        var taggedPaywalls: [String] = []
         var controller: RevenueCatPurchaseController!
         init(canMakePayments: Bool = false) {
             let defaults = UserDefaults(suiteName: "PurchaseAttemptTests.\(UUID())")!
@@ -249,13 +282,15 @@ struct PurchaseAttemptTests {
             controller = RevenueCatPurchaseController(entitlementStore: entitlements,
                 notificationCoordinator: NotificationCoordinator(defaults: defaults),
                 errorReporter: reporter,
-                attemptFactory: { productID, placement, paywallViewID, operation in
+                attemptFactory: { productID, placement, paywall, paywallViewID, operation in
                     PurchaseAttempt(customerID: "test-customer", productID: productID,
-                        placement: placement, paywallViewID: paywallViewID, operation: operation, canMakePayments: false,
+                        placement: placement, paywall: paywall, paywallViewID: paywallViewID,
+                        operation: operation, canMakePayments: false,
                         storefrontID: "143460", storefrontCountry: "AUS", build: "171",
                         osVersion: "26.5", uptime: 10)
                 }, uptime: { 10.25 }, canMakePayments: { canMakePayments },
                 recordAttempt: { [weak self] _, fields in self?.events.append(fields) },
+                tagCustomer: { [weak self] in self?.taggedPaywalls.append($0) },
                 publishSubscription: { _ in })
             controller.setPurchasePlacement("brickval_upgrade")
         }

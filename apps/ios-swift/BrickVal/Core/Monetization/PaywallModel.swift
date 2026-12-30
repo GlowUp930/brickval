@@ -49,6 +49,10 @@ final class PaywallModel {
         }
     }
 
+    /// Names this design in PostHog and RevenueCat. Change it whenever the design
+    /// changes, or the old and new results are counted together.
+    nonisolated static let analyticsName = "collector_slab"
+
     nonisolated let id = UUID().uuidString
     let placement: ProPlacement
     let showsOfferCode: Bool

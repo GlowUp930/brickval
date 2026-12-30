@@ -1,5 +1,42 @@
 # BrickVal Native iOS Context
 
+## After 1.17 (204): silent wait before the offer code form — 2026-12-30
+
+Fixed in 1.17.1 (205). After "Redeem offer code", Apple's form can
+take many seconds to appear: about 1 to 3 seconds on an iPhone simulator, and 6 to
+more than 13 on an iPad simulator that had just started. The app showed nothing in
+that time. One customer on an iPad redeemed four times, tapped "Replay app tour" two
+to three seconds later each time, and never got in. The form is not lost when that
+happens; it opens late, on top of the tour.
+
+- `OfferCodeRedemptionStatusView` now says "Opening Apple’s code form…" while it waits.
+
+This came from a check of the 15 payment and 35 struggle findings that PostHog Replay
+Vision had listed. When reading PostHog screen names:
+
+- Apple's form is logged as `SKRemoteEngagement…` up to iOS 26 and not at all on
+  iOS 27, so a missing form screen proves nothing there.
+- `UI` on iOS 27 is Clerk's emailed code step. Versions after 204 also log it when
+  the paywall's own window opens.
+- `-showHardAccessDemo` starts without Apple's form attached, so it never opens there.
+
+## After 1.17 (204): stuck paywall — 2026-12-30
+
+Fixed in 1.17.1 (205). In 204 the paywall could open and then
+ignore Close, Restore and Buy until the app was restarted. The access screen
+opens it at the end of onboarding or right after sign-in. If the sign-in sheet was
+still closing, UIKit held the paywall back, so the app recorded
+`paywall_presentation_failed` with `not_presented` and lost track of it. By 29
+December this had happened to six people, one of them on TestFlight.
+
+- `PaywallPresenter` now shows the paywall in its own window.
+- Pro that arrives before the paywall's first frame now closes it.
+
+This came from a check of all 326 failures that PostHog Replay Vision had listed.
+Recordings paint every picture black, so its "black screen" findings need another
+source before anyone acts on them. Its "onboarding loop" findings are mostly 1.15,
+where the access screen had a second Get Started button.
+
 ## Version 1.17 (204): audit before App Review — 2026-12-28
 
 Uploaded to App Store Connect from commit `a61c7c8` and meant for App Review. The
@@ -1048,7 +1085,7 @@ The full 100-test Swift suite passed on the small iPhone simulator on 2026-08-15
 - Apple Subscription Offer Code redemption uses the native StoreKit SwiftUI sheet at the app root, with `AppSDKCoordinator` owning presentation, confirmation, cancellation, and retry state. RevenueCat `syncPurchases()` remains the source of entitlement truth, and successful sync updates Superwall and `EntitlementStore` without relaunching. The remote monetization policy is version 6, defaults offer-code UI and locked bulk preview on for app-accessible non-Pro users with no usable introductory or referral credit, and supports the `BRICKVALUE_OFFER_CODES_ENABLED` and `BRICKVALUE_LOCKED_BULK_PREVIEW_ENABLED` kill switches. The native client ignores stale policy responses below version 6 and uses its bundled policy, so the preview remains available while an older backend response is still in production. No Apple offer codes are stored or validated by BrickVal; referral codes are handled by the Supabase-backed referral ledger.
 - Native Sentry starts during app initialization for Release builds when the local release configuration provides `SENTRY_DSN`. Debug builds clear the DSN and do not initialize Sentry, preventing simulator/UI-test noise from reaching production telemetry. Camera errors remain user-facing and are not sent through handled API-error reporting. Sentry uses the app version/build as the release identifier, `production` as the environment, does not send default PII or scan images, and now limits automatic HTTP-client failure capture to the configured BrickVal API host so auth and purchase SDK failures do not become native app issues. The DSN is intentionally kept out of tracked source configuration. Build 135 adds an injectable `AppErrorReporting` boundary for handled scan failures. The hosted app uses `@sentry/nextjs`, zero tracing, `runtime=backend` tags, and flushes handled bulk-scan events before serverless teardown. Release dSYMs are uploaded with `scripts/upload-sentry-symbols.sh` using environment variables only.
 - Native PostHog starts during `BrickValApp` initialization when `POSTHOG_API_KEY` is a valid `phc_...` project key. It uses the US Cloud host, captures application lifecycle and screen views, keeps anonymous events anonymous until Clerk identity is available, identifies users with the stable Clerk ID and a non-PII plan property, reloads feature flags after identification, and resets on logout. Custom events cover onboarding, sign-in, scans, manual lookups, upgrades, and collection saves. The key remains in ignored `Configuration/Secrets.xcconfig`; the tracked example contains only a blank placeholder.
-- App Store Connect pricing is AUD 79.99 annual with a seven-day trial and AUD 9.99 monthly without a trial. RevenueCat's live `default` offering includes both products. Superwall campaigns `101303` (`onboarding_hard_access`) and `86740` (`brickval_upgrade`) use the single active paywall `223721` (`Paywall test 1`); the former paywall `254889` is archived. Production remains at a guarded 10 percent hard-access allocation until native build `125` is live, then moves to 50 percent. The paywall retains dynamic localized pricing, a one-week annual introductory offer, and no trial on monthly.
+- App Store pricing is US$49.99 / AUD 79.99 annual with a seven-day trial and US$9.99 / AUD 14.99 monthly without a trial. RevenueCat's live `default` offering sells `com.brickval.app.pro.yearly` and, since 29 December 2026, `com.brickval.app.pro.monthly.999`. It replaced `com.brickval.app.pro.monthly` (US$5.99 / AUD 9.99), which is still on the App Store so any existing subscribers keep their price. Superwall campaigns `101303` (`onboarding_hard_access`) and `86740` (`brickval_upgrade`) use the single active paywall `223721` (`Paywall test 1`); the former paywall `254889` is archived. Production remains at a guarded 10 percent hard-access allocation until native build `125` is live, then moves to 50 percent. The paywall retains dynamic localized pricing, a one-week annual introductory offer, and no trial on monthly.
 
 When a future change introduces a major architectural alternative or an irreversible migration, add a separate decision record under `apps/ios-swift/docs/decisions/` and link it here. Keep this section as the concise decision index.
 

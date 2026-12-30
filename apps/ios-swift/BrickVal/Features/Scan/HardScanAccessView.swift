@@ -196,9 +196,11 @@ struct HardScanAccessView: View {
 
                 OfferCodeRedemptionStatusView(
                     state: coordinator?.offerCodeRedemptionState ?? .idle,
+                    alignment: .center,
                     onCheckAccess: { Task { await coordinator?.checkOfferCodeAccess() } }
                 )
-                .foregroundStyle(.white.opacity(0.72))
+                .foregroundStyle(.white)
+                .tint(.white)
             }
 
             if coordinator?.clerk?.user != nil {
@@ -264,8 +266,11 @@ struct HardScanAccessView: View {
 
                 OfferCodeRedemptionStatusView(
                     state: coordinator?.offerCodeRedemptionState ?? .idle,
+                    alignment: .center,
                     onCheckAccess: { Task { await coordinator?.checkOfferCodeAccess() } }
                 )
+                .foregroundStyle(PaywallStyle.text)
+                .tint(PaywallStyle.text)
             }
 
             if let onShowOnboarding {

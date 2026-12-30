@@ -262,14 +262,14 @@ final class AppSDKCoordinator: SuperwallDelegate {
         }
         paywall = model
         purchaseController?.setPurchasePlacement(placement.rawValue)
-        purchaseController?.setPaywallViewID(model.id)
+        purchaseController?.setPaywall(name: PaywallModel.analyticsName, viewID: model.id)
         analytics.capture(
             PostHogEvent.paywallPresented,
             properties: [
                 "placement": placement.rawValue,
                 "source_placement": placement.rawValue,
                 "paywall_view_id": model.id,
-                "paywall": "collector_slab",
+                "paywall": PaywallModel.analyticsName,
             ]
         )
     }
@@ -280,14 +280,14 @@ final class AppSDKCoordinator: SuperwallDelegate {
         guard let model = paywall else { return false }
         paywall = nil
         purchaseController?.setPurchasePlacement(nil)
-        purchaseController?.clearPaywallViewID()
+        purchaseController?.clearPaywall()
         analytics.capture(
             PostHogEvent.paywallDismissed,
             properties: [
                 "placement": model.placement.rawValue,
                 "close_reason": reason.rawValue,
                 "paywall_view_id": model.id,
-                "paywall": "collector_slab",
+                "paywall": PaywallModel.analyticsName,
             ]
         )
         await paywallPresenter.dismiss()
@@ -390,13 +390,15 @@ final class AppSDKCoordinator: SuperwallDelegate {
     }
 
     func didDismissPaywall(withInfo paywallInfo: PaywallInfo) {
+        let paywallName = purchaseController?.paywallName
         let paywallViewID = purchaseController?.paywallViewID
         purchaseController?.setPurchasePlacement(nil)
-        purchaseController?.clearPaywallViewID()
+        purchaseController?.clearPaywall()
         var properties: [String: Any] = [
             "placement": String(describing: paywallInfo.presentedByPlacementWithName),
             "close_reason": String(describing: paywallInfo.closeReason),
         ]
+        properties["paywall"] = paywallName
         properties["paywall_view_id"] = paywallViewID
         analytics.capture(
             PostHogEvent.paywallDismissed,
@@ -567,15 +569,17 @@ final class AppSDKCoordinator: SuperwallDelegate {
         pendingManualDismissalPlacement = manualDismissal == nil ? nil : placement
 
         let presentationHandler = PaywallPresentationHandler()
-        presentationHandler.onPresent { [weak self] _ in
+        presentationHandler.onPresent { [weak self] info in
+            let paywallName = "superwall_\(info.name)"
             Task { @MainActor [weak self] in
                 let paywallViewID = UUID().uuidString
-                self?.purchaseController?.setPaywallViewID(paywallViewID)
+                self?.purchaseController?.setPaywall(name: paywallName, viewID: paywallViewID)
                 self?.analytics.capture(
                     PostHogEvent.paywallPresented,
                     properties: [
                         "placement": placement.rawValue,
                         "source_placement": (params?["source_placement"] as? String) ?? placement.rawValue,
+                        "paywall": paywallName,
                         "paywall_view_id": paywallViewID,
                     ]
                 )
@@ -620,7 +624,7 @@ final class AppSDKCoordinator: SuperwallDelegate {
             ]
         )
         purchaseController?.setPurchasePlacement(nil)
-        purchaseController?.clearPaywallViewID()
+        purchaseController?.clearPaywall()
         pendingManualDismissal = nil
         pendingManualDismissalPlacement = nil
         showsSubscriptionFallback = false

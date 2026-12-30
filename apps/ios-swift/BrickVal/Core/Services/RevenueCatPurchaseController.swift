@@ -29,15 +29,17 @@ final class RevenueCatPurchaseController: PurchaseController, OfferCodeRedemptio
     private let notificationCoordinator: NotificationCoordinator
     private let purchaseClient: any RevenueCatPurchaseClient
     private let errorReporter: any PurchaseErrorReporting
-    private let attemptFactory: @MainActor (String?, String?, String?, String) -> PurchaseAttempt
+    private let attemptFactory: @MainActor (String?, String?, String?, String?, String) -> PurchaseAttempt
     private let uptime: () -> TimeInterval
     private let canMakePayments: () -> Bool
     private let recordAttempt: (String, [String: Any]) -> Void
+    private let tagCustomer: (String) -> Void
     private let publishSubscription: (RevenueCat.CustomerInfo) -> Void
     var onPurchaseRestriction: (@MainActor (PurchaseFailure, String?) -> Void)?
     private var syncTasks: [Task<Void, Never>] = []
     private var paywallProducts: [String: RevenueCat.StoreProduct] = [:]
     private(set) var purchasePlacement: String?
+    private(set) var paywallName: String?
     private(set) var paywallViewID: String?
 
     init(
@@ -45,10 +47,13 @@ final class RevenueCatPurchaseController: PurchaseController, OfferCodeRedemptio
         notificationCoordinator: NotificationCoordinator,
         purchaseClient: (any RevenueCatPurchaseClient)? = nil,
         errorReporter: (any PurchaseErrorReporting)? = nil,
-        attemptFactory: @escaping @MainActor (String?, String?, String?, String) -> PurchaseAttempt = PurchaseAttempt.live,
+        attemptFactory: @escaping @MainActor (String?, String?, String?, String?, String) -> PurchaseAttempt = PurchaseAttempt.live,
         uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
         canMakePayments: @escaping () -> Bool = { AppStore.canMakePayments },
         recordAttempt: @escaping (String, [String: Any]) -> Void = { _, _ in },
+        tagCustomer: @escaping (String) -> Void = {
+            Purchases.shared.attribution.setAttributes(["purchase_paywall": $0])
+        },
         publishSubscription: ((RevenueCat.CustomerInfo) -> Void)? = nil
     ) {
         self.entitlementStore = entitlementStore
@@ -59,6 +64,7 @@ final class RevenueCatPurchaseController: PurchaseController, OfferCodeRedemptio
         self.uptime = uptime
         self.canMakePayments = canMakePayments
         self.recordAttempt = recordAttempt
+        self.tagCustomer = tagCustomer
         self.publishSubscription = publishSubscription ?? { customerInfo in
             let identifiers = customerInfo.entitlements.activeInCurrentEnvironment.keys
             let entitlements = Set(identifiers.map { Entitlement(id: $0) })
@@ -71,8 +77,16 @@ final class RevenueCatPurchaseController: PurchaseController, OfferCodeRedemptio
         purchasePlacement = placement
     }
 
-    func setPaywallViewID(_ id: String) { paywallViewID = id }
-    func clearPaywallViewID() { paywallViewID = nil }
+    /// The paywall on screen. Purchases started from it carry its name.
+    func setPaywall(name: String, viewID: String) {
+        paywallName = name
+        paywallViewID = viewID
+    }
+
+    func clearPaywall() {
+        paywallName = nil
+        paywallViewID = nil
+    }
 
     func startSyncing() {
         guard syncTasks.isEmpty else { return }
@@ -135,7 +149,8 @@ final class RevenueCatPurchaseController: PurchaseController, OfferCodeRedemptio
     func performPurchase(productID: String,
                          operation: () async throws -> RevenueCatPurchaseOutcome) async -> PurchaseResult {
         let placement = purchasePlacement
-        let attempt = attemptFactory(productID, placement, paywallViewID, "purchase")
+        let paywall = paywallName
+        let attempt = attemptFactory(productID, placement, paywall, paywallViewID, "purchase")
         recordAttempt("purchase_attempt_started", attempt.properties(outcome: "started", uptime: uptime()))
         do {
             let result = try await operation()
@@ -143,6 +158,8 @@ final class RevenueCatPurchaseController: PurchaseController, OfferCodeRedemptio
                 recordAttempt("purchase_attempt_finished", attempt.properties(outcome: "cancelled", uptime: uptime()))
                 return .cancelled
             }
+            // RevenueCat reports by a customer's latest tag, so only a purchase may change it.
+            if let paywall { tagCustomer(paywall) }
             entitlementStore.recordNewPurchase(
                 productID: productID,
                 isTrial: result.customerInfo.entitlements["pro"]?.periodType == .trial
@@ -176,7 +193,7 @@ final class RevenueCatPurchaseController: PurchaseController, OfferCodeRedemptio
 
     func performRestoration(operation: () async throws -> RevenueCat.CustomerInfo) async -> RestorationResult {
         let placement = purchasePlacement
-        let attempt = attemptFactory(nil, placement, paywallViewID, "restore")
+        let attempt = attemptFactory(nil, placement, paywallName, paywallViewID, "restore")
         recordAttempt("purchase_attempt_started", attempt.properties(outcome: "started", uptime: uptime()))
         do {
             let info = try await operation()

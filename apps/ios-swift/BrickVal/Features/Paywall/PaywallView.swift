@@ -59,7 +59,8 @@ struct PaywallView: View {
         .preferredColorScheme(.dark)
         .dynamicTypeSize(...DynamicTypeSize.accessibility3)
         .task { await model.load() }
-        .onChange(of: model.isPro) { model.closeIfUnlocked() }
+        // Signing in can bring Pro back just before the paywall appears.
+        .onChange(of: model.isPro, initial: true) { model.closeIfUnlocked() }
         .alert(model.notice ?? "", isPresented: noticeBinding) {
             Button("OK", role: .cancel) {}
         }

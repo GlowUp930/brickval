@@ -62,6 +62,21 @@ final class PaywallUITests: XCTestCase {
         XCTAssertFalse(app.alerts.firstMatch.exists)
     }
 
+    /// Apple's form can take many seconds to appear. Without a sign of it, people tap something else.
+    /// This demo has no Apple form, so it stays in that wait.
+    func testRedeemingSaysThatTheCodeFormIsOpening() {
+        let app = launch(["-showHardAccessDemo"])
+        let redeem = app.buttons["paywall.redeem"]
+        XCTAssertTrue(redeem.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.staticTexts["Opening Apple’s code form…"].exists)
+
+        redeem.tap()
+
+        XCTAssertTrue(redeem.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Opening Apple’s code form…"].waitForExistence(timeout: 3))
+        capture("Waiting for the code form")
+    }
+
     /// Updating keeps onboarding finished, so this launch is all an existing user sees.
     func testUpdatedUserMeetsTheNewPaywallWithoutSigningIn() {
         let app = launch(["-has_completed_onboarding", "YES"])

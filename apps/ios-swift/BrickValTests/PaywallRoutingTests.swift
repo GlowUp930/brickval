@@ -1,7 +1,9 @@
 import Foundation
 import RevenueCat
 import StoreKit
+import SwiftUI
 import Testing
+import UIKit
 @testable import BrickVal
 
 @MainActor
@@ -90,6 +92,47 @@ struct PaywallRoutingTests {
 
         #expect(harness.coordinator.paywall == nil)
         #expect(harness.coordinator.paywallPresentationError == BrickValLocalization.localized("We couldn't load the upgrade options. Please try again."))
+    }
+
+    /// The access screen opens the paywall by itself, often while the sign-in sheet is still closing.
+    @Test(arguments: SheetTiming.allCases)
+    func aPaywallOpenedAroundAClosingSheetCanStillBeClosed(timing: SheetTiming) async throws {
+        let screen = try TestScreen()
+        defer { screen.tearDown() }
+        let harness = PaywallHarness(presenter: PaywallPresenter())
+        await screen.showSheet()
+
+        if timing == .sheetClosesFirst { screen.root.dismiss(animated: true) }
+        try screen.openPaywall(with: harness.coordinator)
+        if timing == .paywallOpensFirst { screen.root.dismiss(animated: true) }
+        await screen.wait { screen.root.presentedViewController == nil && screen.isShowingPaywall }
+
+        #expect(screen.isShowingPaywall)
+        #expect(harness.coordinator.paywallPresentationError == nil)
+        try #require(harness.coordinator.paywall).close()
+        await screen.wait { !screen.isShowingPaywall && screen.isKeyWindow }
+        #expect(!screen.isShowingPaywall)
+        #expect(harness.coordinator.paywall == nil)
+        #expect(screen.isKeyWindow, "The app's own window should take input again")
+    }
+
+    enum SheetTiming: CaseIterable { case sheetClosesFirst, paywallOpensFirst }
+
+    /// Signing in can bring Pro back before the paywall has finished opening.
+    @Test(arguments: [0, 100, 250])
+    func proArrivingAsThePaywallOpensClosesIt(milliseconds: Int) async throws {
+        let screen = try TestScreen()
+        defer { screen.tearDown() }
+        let harness = PaywallHarness(presenter: PaywallPresenter())
+
+        try screen.openPaywall(with: harness.coordinator)
+        if milliseconds > 0 { try await Task.sleep(for: .milliseconds(milliseconds)) }
+        harness.entitlements.update(isPro: true, source: "test")
+        await screen.wait { !screen.isShowingPaywall && screen.isKeyWindow }
+
+        #expect(!screen.isShowingPaywall)
+        #expect(harness.coordinator.paywall == nil)
+        #expect(screen.isKeyWindow, "The app's own window should take input again")
     }
 
     @Test func superwallPromoActionStartsOfferCodeRedemption() async {
@@ -308,16 +351,65 @@ struct PaywallRoutingTests {
 @MainActor
 private final class PaywallHarness {
     let presenter = FakePaywallPresenter()
+    let entitlements = BrickVal.EntitlementStore(defaults: UserDefaults(suiteName: "PaywallHarness.\(UUID().uuidString)")!)
     let coordinator: AppSDKCoordinator
 
-    init() {
+    init(presenter realPresenter: PaywallPresenter? = nil) {
         coordinator = AppSDKCoordinator(
-            entitlementStore: BrickVal.EntitlementStore(defaults: UserDefaults(suiteName: "PaywallHarness.\(UUID().uuidString)")!),
+            entitlementStore: entitlements,
             purchaseServicesEnabled: false,
             dismissPresentedPaywall: {},
             paywallStore: FakePaywallStore(),
-            paywallPresenter: presenter
+            paywallPresenter: realPresenter ?? presenter
         )
+    }
+}
+
+/// A real window, because UIKit decides when a screen appears during another's animation.
+@MainActor
+private final class TestScreen {
+    let root = UIViewController()
+    private let window: UIWindow
+    private var paywallWindow: UIWindow?
+    private let previousWindow: UIWindow?
+
+    init() throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        previousWindow = scene.keyWindow
+        window = UIWindow(windowScene: scene)
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+    }
+
+    var isKeyWindow: Bool { window.isKeyWindow }
+
+    var isShowingPaywall: Bool {
+        guard let paywallWindow, !paywallWindow.isHidden else { return false }
+        return paywallWindow.rootViewController?.presentedViewController != nil
+    }
+
+    /// Finds the new window at once, because the app under test may open a paywall of its own.
+    func openPaywall(with coordinator: AppSDKCoordinator) throws {
+        let scene = try #require(window.windowScene)
+        let before = scene.windows
+        coordinator.presentUpgrade(placement: .subscriptionUpgrade)
+        paywallWindow = try #require(scene.windows.first { !before.contains($0) })
+    }
+
+    func showSheet() async {
+        await withCheckedContinuation { continuation in
+            root.present(UIViewController(), animated: false) { continuation.resume() }
+        }
+    }
+
+    func wait(until condition: () -> Bool) async {
+        for _ in 0..<100 where !condition() { try? await Task.sleep(for: .milliseconds(50)) }
+    }
+
+    func tearDown() {
+        root.dismiss(animated: false)
+        window.isHidden = true
+        previousWindow?.makeKey()
     }
 }
 
