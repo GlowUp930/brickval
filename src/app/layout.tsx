@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import { Bricolage_Grotesque, Manrope } from "next/font/google";
 import { ClerkProvider } from "@clerk/nextjs";
 import { Analytics } from "@vercel/analytics/next";
+import {
+  APP_STORE_ID,
+  HOME_DESCRIPTION,
+  HOME_TITLE,
+  SITE_NAME,
+  SITE_URL,
+} from "@/lib/site";
 import "./globals.css";
-
-const siteUrl = "https://brickvalue.live";
-const title = "BrickValue - LEGO Set Value Scanner";
-const description =
-  "Scan LEGO minifigures and sets to see what they sell for, based on completed BrickLink sales.";
 
 const display = Bricolage_Grotesque({
   variable: "--font-display",
@@ -24,12 +26,12 @@ const body = Manrope({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL(siteUrl),
-  applicationName: "BrickValue",
-  title,
-  description,
-  alternates: {
-    canonical: "/",
+  metadataBase: new URL(SITE_URL),
+  applicationName: SITE_NAME,
+  title: HOME_TITLE,
+  description: HOME_DESCRIPTION,
+  itunes: {
+    appId: APP_STORE_ID,
   },
   icons: {
     icon: [
@@ -40,10 +42,10 @@ export const metadata: Metadata = {
   },
   openGraph: {
     type: "website",
-    url: siteUrl,
-    siteName: "BrickValue",
-    title,
-    description,
+    url: SITE_URL,
+    siteName: SITE_NAME,
+    title: HOME_TITLE,
+    description: HOME_DESCRIPTION,
     images: [
       {
         url: "/icon.png",
@@ -55,8 +57,8 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary",
-    title,
-    description,
+    title: HOME_TITLE,
+    description: HOME_DESCRIPTION,
     images: ["/icon.png"],
   },
   robots: {

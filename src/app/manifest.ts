@@ -1,11 +1,11 @@
 import type { MetadataRoute } from "next";
+import { HOME_DESCRIPTION, HOME_TITLE, SITE_NAME } from "@/lib/site";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "BrickValue - LEGO Set Value Scanner",
-    short_name: "BrickValue",
-    description:
-      "Scan LEGO minifigures and sets to see what they sell for, based on completed BrickLink sales.",
+    name: HOME_TITLE,
+    short_name: SITE_NAME,
+    description: HOME_DESCRIPTION,
     start_url: "/",
     scope: "/",
     display: "standalone",

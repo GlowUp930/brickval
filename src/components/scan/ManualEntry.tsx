@@ -4,14 +4,16 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence } from "framer-motion";
 import { LegoLoader } from "@/components/LegoLoader";
+import { appStoreUrl } from "@/lib/site";
 
 export function ManualEntry() {
   const [value, setValue] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [needsPro, setNeedsPro] = useState(false);
   const [loading, setLoading] = useState(false);
   const router = useRouter();
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const cleaned = value.trim().replace(/[^0-9]/g, "");
     if (cleaned.length < 4) {
@@ -19,9 +21,31 @@ export function ManualEntry() {
       return;
     }
     setError(null);
+    setNeedsPro(false);
     setLoading(true);
-    router.push(`/result/${cleaned}`);
-    // Keep loader visible during navigation — don't reset loading
+    try {
+      const res = await fetch("/api/lookup", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ setNumber: cleaned, mode: "set" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 402) {
+        setNeedsPro(true);
+        setError(data.message ?? "Subscribe to BrickValue Pro to continue.");
+        setLoading(false);
+        return;
+      }
+      if (!res.ok) {
+        setError(data.message ?? "Something went wrong. Please try again.");
+        setLoading(false);
+        return;
+      }
+      router.push(`/result/${cleaned}`);
+    } catch {
+      setError("Network error. Check your connection and try again.");
+      setLoading(false);
+    }
   }
 
   return (
@@ -31,17 +55,21 @@ export function ManualEntry() {
       </AnimatePresence>
 
       <form onSubmit={handleSubmit} className="w-full flex flex-col gap-3">
+        <label className="text-xs" htmlFor="set-number" style={{ color: "var(--muted)" }}>
+          Set number
+        </label>
         <p className="text-xs" style={{ color: "var(--muted)" }}>
           Have an assembled set? The set number is on the first or last page of the instruction booklet.
         </p>
         <div className="flex gap-3">
           <input
+            id="set-number"
             type="text"
             inputMode="numeric"
             pattern="[0-9]*"
             placeholder="e.g. 42151"
             value={value}
-            onChange={(e) => { setValue(e.target.value.replace(/[^0-9]/g, "")); setError(null); }}
+            onChange={(e) => { setValue(e.target.value.replace(/[^0-9]/g, "")); setError(null); setNeedsPro(false); }}
             maxLength={8}
             disabled={loading}
             className="flex-1 px-4 py-3 rounded-xl text-sm font-medium focus:outline-none transition-all disabled:opacity-50"
@@ -63,6 +91,15 @@ export function ManualEntry() {
           </button>
         </div>
         {error && <p className="text-sm" style={{ color: "var(--red)" }}>{error}</p>}
+        {needsPro && (
+          <a
+            href={appStoreUrl("scanner-pro")}
+            className="text-sm font-semibold underline underline-offset-2"
+            style={{ color: "var(--foreground)" }}
+          >
+            Get BrickValue on the App Store
+          </a>
+        )}
       </form>
     </>
   );

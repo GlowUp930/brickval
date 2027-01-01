@@ -14,7 +14,7 @@ interface Props {
 }
 
 export default async function ResultPage({ params }: Props) {
-  if (!await signedInUserID()) redirect("/sign-in");
+  if (!await signedInUserID()) redirect("/scan");
 
   const { setNumber } = await params;
   const cleanedSetNumber = setNumber.replace(/[^0-9]/g, "");

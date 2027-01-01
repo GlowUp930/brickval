@@ -61,7 +61,7 @@ export async function POST(request: NextRequest) {
       const code = typeof body.code === "string" ? body.code.trim().toUpperCase() : "";
       if (!/^[A-Z0-9]{8}$/.test(code)) {
         return NextResponse.json(
-          { error: "invalid_code", message: "Enter a valid BrickVal invite code." },
+          { error: "invalid_code", message: "Enter a valid BrickValue invite code." },
           { status: 422 },
         );
       }

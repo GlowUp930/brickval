@@ -1,24 +1,31 @@
 import type { MetadataRoute } from "next";
-
-const siteUrl = "https://brickvalue.live";
+import { SITE_URL } from "@/lib/site";
 
 export default function robots(): MetadataRoute.Robots {
   return {
     rules: [
       {
         userAgent: "*",
-        allow: ["/", "/privacy", "/terms", "/delete-account"],
+        allow: [
+          "/",
+          "/scan",
+          "/lego-minifigure-scanner",
+          "/lego-collection-tracker",
+          "/privacy",
+          "/terms",
+          "/delete-account",
+        ],
         disallow: [
           "/account",
           "/api/",
           "/bulk",
           "/onboarding",
-          "/scan",
+          "/result",
           "/upgrade",
         ],
       },
     ],
-    sitemap: `${siteUrl}/sitemap.xml`,
-    host: siteUrl,
+    sitemap: `${SITE_URL}/sitemap.xml`,
+    host: SITE_URL,
   };
 }

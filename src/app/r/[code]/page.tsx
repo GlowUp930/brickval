@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-const appStoreUrl = "https://apps.apple.com/au/app/brickvalue/id6771715475";
+import { appStoreUrl } from "@/lib/site";
 
 export default async function ReferralPage({
   params,
@@ -36,7 +36,7 @@ export default async function ReferralPage({
             Open BrickValue
           </a>
           <a
-            href={appStoreUrl}
+            href={appStoreUrl("referral")}
             target="_blank"
             rel="noreferrer"
             className="inline-flex min-h-12 items-center justify-center rounded-[16px] border border-black/15 px-5 text-base font-extrabold transition hover:bg-black/5"
