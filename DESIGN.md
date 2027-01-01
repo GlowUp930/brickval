@@ -1,35 +1,21 @@
-# BrickVal Web Design System
+# BrickValue Web Design System
 
 ## Project Identity
 
 | Property | Value |
 |----------|-------|
-| Product | BrickVal - LEGO set & minifigure value scanner |
-| Launch | June 21, 2026 (preorder release date) |
-| Platform | iOS (primary at launch), Android (coming soon), Web |
+| Product | BrickValue - LEGO set & minifigure value scanner |
+| Platform | iOS, Web |
 | Audience | LEGO collectors, resellers, and buyers |
-| Language | Dark-tech cinematic with editorial clarity |
-| Aesthetic | Premium consumer app launch landing page |
+| Look | Light, clear and premium, with one yellow accent |
 
 ## Brand Tokens
 
-### Color Palette (dark mode only)
+### Colours
 
-| Token | Hex | Usage |
-|-------|-----|-------|
-| `--background` | `#0d0d0f` | Page background |
-| `--surface` | `#18181c` | Card/section surfaces |
-| `--surface-2` | `#222228` | Elevated surfaces, inputs |
-| `--border` | `#2a2a32` | Structural borders, dividers |
-| `--foreground` | `#f0f0f5` | Primary text (headlines, body) |
-| `--muted` | `#6b6b7a` | Secondary text, metadata |
-| `--accent` | `#f5c518` | Primary accent (gold) - buttons, highlights |
-| `--accent-hover` | `#ffd740` | Accent hover state |
-| `--accent-fg` | `#0d0d0f` | Text on accent backgrounds (always dark) |
-| `--green` | `#22c55e` | Success states, launch badge |
-| `--red` | `#ef4444` | Error states |
-
-One accent per page. No color drift across sections.
+Use the tokens in `src/app/globals.css` (`--background`, `--surface`, `--accent` and so on).
+Never copy their values into a component. The look is light, with a yellow accent.
+One accent per page. No colour drift across sections.
 
 ### Corner Radius System
 - Buttons: `rounded-xl` (12px)
@@ -40,13 +26,10 @@ One accent per page. No color drift across sections.
 
 ## Typography
 
-| Role | Font | CSS Variable | Weight |
-|------|------|-------------|--------|
-| Display/Headlines | Geist (sans) | `--font-geist-sans` | 700-900 |
-| Body | Geist (sans) | `--font-geist-sans` | 400 |
-| Mono/Data | Geist Mono | `--font-geist-mono` | 400 |
-| Accent headlines | Manrope | `--font-manrope` | 700-800 |
-| Alternative accent | Space Grotesk | `--font-space-grotesk` | 500, 700 |
+| Role | Font | CSS variable |
+|------|------|-------------|
+| Headlines | Bricolage Grotesque | `--font-display` |
+| Body and data | Manrope | `--font-body` |
 
 ### Scale
 - Hero H1: `text-5xl md:text-6xl lg:text-7xl font-black tracking-tight leading-[1.05]`
@@ -56,7 +39,7 @@ One accent per page. No color drift across sections.
 - Small/Meta: `text-xs`
 - Eyebrows: `text-[11px] font-semibold uppercase tracking-[0.2em]` (max 1 per 3 sections)
 
-**Banned fonts:** Inter (discouraged as default), generic serifs, generic system fonts.
+**Banned fonts:** Inter, generic serifs, generic system fonts.
 
 ## Layout Rules
 
@@ -80,7 +63,7 @@ Every section must have a distinct layout from adjacent sections. Layout familie
 - Bento grid (features, mixed cell sizes)
 - Two-column split (data sources)
 - Structured grid (FAQ, 2x2)
-- Centered card (waitlist/CTA)
+- Centered card (CTA)
 - Simple row (footer)
 
 ## Component Patterns
@@ -147,28 +130,15 @@ Every section must have a distinct layout from adjacent sections. Layout familie
 - No duplicate CTA intent on same page
 - No "Scroll to explore" / bouncing chevrons
 - No fake-precise numbers (92%, 4.1x) without real data
-- No Inter font (use Geist)
-- No lucide-react (prefer phosphor-icons, but project already depends on lucide-react)
+- Don't add another icon library; `lucide-react` is already installed
 - No placeholder-as-label in forms
 
-## Content Requirements
+## Homepage (since December 2026)
 
-- "iOS app launches 21 June 2026" launch badge in hero
-- "Download on the" App Store CTA
-- "Try web app" secondary CTA
-- Demo video section with autoplay-on-scroll and no play button
-- "See the iOS app before launch" or equivalent demo heading
-- Launch-platform banner ("As seen in") with BetaList, TinyLaunch, and Uneed logos
-- Mobile version of the launch-platform banner must collapse to contained static badges
-- Hero feature strip with Photo scan, Manual lookup, and USD values
-- "Be First To Know" waitlist heading
-- Android "coming soon" mention (no specific date)
+The homepage has its own light look and does not follow the colour, type or layout rules above. See
+`docs/superpowers/specs/2026-12-29-website-homepage-design.md` for the approved design.
 
-## File Architecture
-
-```
-src/app/page.tsx                          # Root page, renders <Hero />
-src/components/home/Hero.tsx              # Full homepage (single file, all sections)
-DESIGN.md                                 # This file
-scripts/assert-homepage-contract.mjs      # Pre-deploy contract verification
-```
+- White background, near-black buttons (`ink`), one green for sold prices (`sold`), Figtree.
+- Order: guess the lot, badges, video, set price history, sold prices, call to action (no prices), footer.
+- The BrickLink notice must stay, word for word. BrickLink appears as text, never as a partner.
+- Example prices come from `/api/home-prices` and are never written into the code.

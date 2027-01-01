@@ -6,6 +6,10 @@
   --font-sans: var(--font-body);
   --font-display: var(--font-display);
   --font-mono: var(--font-body);
+  --color-ink: #0b0b0c;
+  --color-quiet: #5e5e66;
+  --color-line: #dedee4;
+  --color-sold: #0b7a4b;
 }
 
 @layer base {
@@ -57,28 +61,62 @@
 }
 
 @layer utilities {
-  @keyframes launch-marquee {
-    from {
-      transform: translate3d(0, 0, 0);
-    }
-    to {
-      transform: translate3d(-33.333%, 0, 0);
-    }
+  /* Homepage */
+  :root:has(.home) {
+    --background: #fff;
   }
-
-  .launch-marquee-track {
-    animation: launch-marquee 24s linear infinite;
-    will-change: transform;
+  :root:has(.home) body {
+    background: #fff;
   }
-
+  .home-heading {
+    font-size: clamp(38px, 4.8vw, 66px);
+    font-weight: 900;
+    line-height: 1;
+    letter-spacing: -0.04em;
+    text-wrap: balance;
+  }
+  .home :is(a, button, select, [role="slider"]):focus-visible {
+    outline: 3px solid var(--color-sold);
+    outline-offset: 3px;
+  }
+  .home-press {
+    transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1), background-color 180ms, color 180ms;
+  }
+  .home-press:active {
+    transform: scale(0.97);
+  }
+  .home-beam {
+    animation: home-beam 1.3s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+  }
+  .home-pop {
+    animation: home-pop 340ms cubic-bezier(0.2, 0.9, 0.2, 1);
+  }
+  .home-rise {
+    animation: home-rise 500ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .home-logo-track {
+    animation: home-logos 14s linear infinite;
+  }
+  .home-logos:hover .home-logo-track {
+    animation-play-state: paused;
+  }
+  @keyframes home-logos {
+    to { transform: translateX(-12.5%); }
+  }
+  @keyframes home-beam {
+    from { transform: translateY(-14%); }
+    to { transform: translateY(100%); }
+  }
+  @keyframes home-pop {
+    from { transform: scale(0.6); opacity: 0; }
+  }
+  @keyframes home-rise {
+    from { transform: translateY(10px); opacity: 0; }
+  }
   @media (prefers-reduced-motion: reduce) {
-    .launch-marquee-track {
-      animation: none;
-      flex-wrap: wrap;
-      justify-content: center;
-      transform: none;
-      width: auto;
-      will-change: auto;
+    .home *, .home ::before, .home ::after {
+      animation: none !important;
+      transition: none !important;
     }
   }
 

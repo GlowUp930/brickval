@@ -78,7 +78,7 @@ export function GetStartedScreen({ onNext }: { onNext: () => void }) {
           Scan My First Set
         </button>
         <p className="text-xs" style={{ color: "var(--muted)" }}>
-          Pro: Unlimited scans from A$9.99/month
+          Pro: Unlimited scans from US$9.99/month
         </p>
       </motion.div>
     </div>

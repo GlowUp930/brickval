@@ -16,7 +16,7 @@ const originalFetch = globalThis.fetch;
 globalThis.fetch = () => { throw new Error('Unexpected outbound network request in audit'); };
 globalThis.bvAudit = {};
 const next = `export const NextRequest = Request; export class NextResponse extends Response { static json(data, init) { return new NextResponse(JSON.stringify(data), init); } }`;
-const auth = `export async function auth() { return {userId: globalThis.bvAudit.userId}; }`;
+const signedIn = `export async function signedInUserID() { return globalThis.bvAudit.userId; }`;
 const db = `export const supabase = new Proxy({}, { get(_, key) { return globalThis.bvAudit.db[key]; } });`;
 let serial = 0;
 async function load(path, mocks = {}) {
@@ -73,8 +73,9 @@ try {
   check(b.data_source,'sold');check(b.used_data_source,'listing');
 
   const scanAccess=await load('src/lib/scan-request-access.ts',{
-    '@clerk/nextjs/server':auth,
+    './signed-in-user':signedIn,
     './revenuecat-entitlement':`export async function fetchRevenueCatProEntitlement(){return globalThis.bvAudit.reconciled===true;}`,
+    './apple-purchase':`export function verifiedSubscriptionID(value){return value==='signed-by-apple' ? '2000000123456789' : null;}`,
   });
   process.env.BRICKVALUE_RECOVERY_SECRET='audit-only';
   process.env.NODE_ENV='test'; delete process.env.VERCEL;
@@ -128,6 +129,50 @@ try {
   check(recoveryCalls,['authorize_pro_request','authorize_pro_request','apply_subscription_entitlement','authorize_pro_request']);
   globalThis.bvAudit.userId=null;
   check((await scanAccess.scanRequestAccess(expired, 'history')).status,401);
+
+  // Buying Pro is enough: Apple's signed purchase works without an account.
+  globalThis.bvAudit.reconciled=false; paid=false;
+  const buyer=request({}); buyer.headers.set('authorization','StoreKit signed-by-apple');
+  const purchaseCalls=[];
+  globalThis.bvAudit.db.rpc=async (name,args)=>{
+    purchaseCalls.push([name,args.p_user_id]);
+    if(name==='apply_subscription_entitlement') paid=true;
+    return {data:paid ? 'allowed' : 'inactive'};
+  };
+  check((await scanAccess.scanRequestAccess(buyer)).userId,'apple:2000000123456789');
+  check(purchaseCalls,['authorize_pro_request','apply_subscription_entitlement','authorize_pro_request'].map(name=>[name,'apple:2000000123456789']));
+  check((await scanAccess.scanRequestAccess(buyer,'history')).userId,'apple:2000000123456789');
+  check(purchaseCalls.length,4);
+  // Each purchase has its own request budget, like an account.
+  globalThis.bvAudit.db.rpc=async ()=>({data:'limited'});
+  check((await scanAccess.scanRequestAccess(buyer)).status,429);
+  // A purchase the server cannot verify asks for sign-in and never reaches the database.
+  globalThis.bvAudit.db.rpc=async ()=>{throw new Error('Unexpected database call');};
+  for (const value of ['StoreKit forged','StoreKit','Basic signed-by-apple','signed-by-apple']) {
+    const refused=request({}); refused.headers.set('authorization',value);
+    check((await scanAccess.scanRequestAccess(refused)).status,401);
+  }
+  // The live server still has access rules version 6, which also let free users scan. A purchase counts as Pro there too.
+  const olderRules=await load('src/lib/scan-request-access.ts',{
+    './signed-in-user':signedIn,
+    './revenuecat-entitlement':`export async function fetchRevenueCatProEntitlement(){return false;}`,
+    './apple-purchase':`export function verifiedSubscriptionID(value){return value==='signed-by-apple' ? '2000000123456789' : null;}`,
+    './monetization-policy':`export function getMonetizationPolicy(){return {version:6,gates:{},limits:{singleScansPerDay:3,introductoryBulkScans:1}};}`,
+  });
+  paid=false;
+  const olderCalls=[];
+  globalThis.bvAudit.db.rpc=async (name,args)=>{
+    olderCalls.push([name,args.p_limit]);
+    if(name==='apply_subscription_entitlement') paid=true;
+    return {data:true};
+  };
+  for (let visit=0; visit<2; visit++) check((await olderRules.scanRequestAccess(buyer)).userId,'apple:2000000123456789');
+  check(olderCalls,[['apply_subscription_entitlement',undefined],['consume_service_rate_limit',120],['consume_service_rate_limit',120]]);
+  // A signed-in account always wins over a purchase.
+  globalThis.bvAudit.userId='audit-user';
+  globalThis.bvAudit.db.rpc=async (_,args)=>({data:args.p_user_id==='audit-user' ? 'allowed' : 'deleting'});
+  check((await scanAccess.scanRequestAccess(buyer)).userId,'audit-user');
+  globalThis.bvAudit.userId=null;
 
   let historyFetches=0;
   globalThis.bvAudit.historyCache={identifier:'21367',item_type:'set',new_sales:[{date:'2026-09-01T00:00:00Z',price_usd:12,quantity:2}],used_sales:[],fetched_at:new Date().toISOString(),new_error:null,used_error:null};
@@ -278,13 +323,17 @@ try {
   };}};
   const codes=await Promise.all([referrals.getOrCreateReferralCode('owner'),referrals.getOrCreateReferralCode('owner')]);check(codes[0],codes[1]);
   const deletion=await load('src/app/api/delete-account/route.ts', {
-    '@clerk/nextjs/server': `export async function auth(){return {userId:'audit-user'};} export async function clerkClient(){return {users:{async deleteUser(){if(globalThis.bvAudit.deletionFails)throw new Error('provider outage');}}};}`,
+    '@/lib/signed-in-user': signedIn,
+    '@/lib/auth': `export async function deleteBetterAuthUser(){} export async function linkedAccounts(){return [];}`,
+    '@/lib/apple-permission': `export async function cancelApplePermission(){}`,
+    '@clerk/nextjs/server': `export async function clerkClient(){return {users:{async deleteUser(){if(globalThis.bvAudit.deletionFails)throw new Error('provider outage');}}};}`,
     '@/lib/supabase': `export function getSupabase(){return globalThis.bvAudit.db;}`,
   });
+  globalThis.bvAudit.userId='audit-user';
   globalThis.bvAudit.db={async rpc(){return {error:null};},from(){return {update(){return {async eq(){return {error:{message:'receipt unavailable'}};}};}};}};
-  check((await deletion.POST()).status,200);
+  check((await deletion.POST(new Request('https://brickvalue.live/api/delete-account',{method:'POST'}))).status,200);
   globalThis.bvAudit.deletionFails=true;
-  check((await deletion.POST()).status,503);
+  check((await deletion.POST(new Request('https://brickvalue.live/api/delete-account',{method:'POST'}))).status,503);
   console.log(`${checks} reliability backend assertions passed.`);
 } finally {
   globalThis.fetch=originalFetch;delete globalThis.bvAudit;

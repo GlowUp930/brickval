@@ -13,9 +13,11 @@ export function BrandMark({ className = "", textClassName = "text-base", iconCla
         aria-hidden="true"
         width={400}
         height={400}
+        sizes="40px"
+        loading="eager"
         className={`shrink-0 rounded-[10px] ${iconClassName}`}
       />
-      <span className={`font-display font-black tracking-normal ${textClassName}`}>BrickVal</span>
+      <span className={`font-display font-black tracking-normal ${textClassName}`}>BrickValue</span>
     </div>
   );
 }

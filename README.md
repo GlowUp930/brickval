@@ -39,7 +39,7 @@ From `apps/ios-swift/`:
 
 ```bash
 xcodegen generate
-xcodebuild -project BrickVal.xcodeproj -scheme BrickVal -destination 'platform=iOS Simulator,name=iPhone 16' test
+xcodebuild -project BrickVal.xcodeproj -scheme BrickVal -destination 'platform=iOS Simulator,name=iPhone 17e' test
 ```
 
 From `apps/expo-previous/`, only when checking the old implementation:

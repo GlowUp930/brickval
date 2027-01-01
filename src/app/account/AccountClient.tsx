@@ -97,7 +97,7 @@ export function AccountClient() {
             </h1>
             <p className="text-sm leading-relaxed" style={{ color: "var(--muted)" }}>
               Guest mode covers your first 3 lookups. Sign in after that to keep
-              using BrickVal on mobile.
+              using BrickValue on mobile.
             </p>
           </div>
           <div className="rounded-2xl overflow-hidden" style={{ background: "#fff" }}>

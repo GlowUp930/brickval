@@ -2,10 +2,10 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "BrickVal - LEGO Set Value Scanner",
-    short_name: "BrickVal",
+    name: "BrickValue - LEGO Set Value Scanner",
+    short_name: "BrickValue",
     description:
-      "Scan LEGO sets and minifigures to see current USD market value, retirement status, and pricing evidence.",
+      "Scan LEGO minifigures and sets to see what they sell for, based on completed BrickLink sales.",
     start_url: "/",
     scope: "/",
     display: "standalone",

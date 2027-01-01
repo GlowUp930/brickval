@@ -2,34 +2,34 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 export const metadata: Metadata = {
-  title: "Privacy Policy | BrickVal",
+  title: "Privacy Policy | BrickValue",
   description:
-    "Privacy policy for BrickVal, including data collection, camera use, payments, analytics, and account deletion.",
+    "Privacy policy for BrickValue, including data collection, camera use, payments, analytics, and account deletion.",
 };
 
 const lastUpdated = "September 5, 2026";
 
 const sections = [
   {
-    title: "What BrickVal Does",
+    title: "What BrickValue Does",
     body: [
-      "BrickVal helps you estimate the current USD market value of LEGO sets and minifigures. You can upload a photo, use your camera, or manually enter a set number. BrickVal is not affiliated with, sponsored by, or endorsed by the LEGO Group.",
+      "BrickValue helps you estimate the current USD market value of LEGO sets and minifigures. You can upload a photo, use your camera, or manually enter a set number. BrickValue is not affiliated with, sponsored by, or endorsed by the LEGO Group.",
     ],
   },
   {
     title: "Information We Collect",
     body: [
-      "Account information: if you sign in, BrickVal receives basic account identifiers such as your user ID and email address when provided by the sign-in method.",
+      "Account information: if you sign in, BrickValue receives basic account identifiers such as your user ID and email address when provided by the sign-in method.",
       "Scan information: when you scan or enter a LEGO set or minifigure, we process the image or number you provide so we can identify the item and return market pricing.",
       "Usage information: we store scan counts, Pro access status, and cached API responses needed to operate the app and reduce repeated calls to external services.",
-      "Payment information: payments are handled by a secure payment processor. BrickVal does not store full card numbers. We store purchase or subscription status needed to unlock paid access.",
+      "Payment information: payments are handled by a secure payment processor. BrickValue does not store full card numbers. We store purchase or subscription status needed to unlock paid access.",
       "Analytics information: we may collect privacy-conscious usage data such as page views, browser type, device type, and country-level location.",
     ],
   },
   {
     title: "Camera And Photo Access",
     body: [
-      "BrickVal only asks for camera or photo access when you choose to scan or upload an image. Images are used to identify the LEGO item and are sent to server-side services for that purpose. BrickVal does not access your camera in the background.",
+      "BrickValue only asks for camera or photo access when you choose to scan or upload an image. Images are used to identify the LEGO item and are sent to server-side services for that purpose. BrickValue does not access your camera in the background.",
     ],
   },
   {
@@ -41,14 +41,14 @@ const sections = [
   {
     title: "Third-Party Services",
     body: [
-      "BrickVal uses service providers for authentication, payment processing, hosting, database storage, analytics, image recognition, market pricing data, set metadata, and currency conversion.",
+      "BrickValue uses service providers for authentication, payment processing, hosting, database storage, analytics, image recognition, market pricing data, set metadata, and currency conversion.",
       "These providers process information under their own privacy policies. We only send information needed for the app feature being used.",
     ],
   },
   {
     title: "Data Sharing",
     body: [
-      "We do not sell your personal information. We share information only with service providers that help operate BrickVal, when required by law, to protect the app from abuse, or as part of a business transfer such as a merger or acquisition.",
+      "We do not sell your personal information. We share information only with service providers that help operate BrickValue, when required by law, to protect the app from abuse, or as part of a business transfer such as a merger or acquisition.",
     ],
   },
   {
@@ -68,7 +68,7 @@ const sections = [
   {
     title: "Children",
     body: [
-      "BrickVal is not directed to children under 13. If you believe a child has provided personal information, contact us and we will take appropriate action.",
+      "BrickValue is not directed to children under 13. If you believe a child has provided personal information, contact us and we will take appropriate action.",
     ],
   },
   {
@@ -80,7 +80,7 @@ const sections = [
   {
     title: "Changes To This Policy",
     body: [
-      "We may update this policy as BrickVal changes. When we make material changes, we will update the date on this page and, where appropriate, provide additional notice.",
+      "We may update this policy as BrickValue changes. When we make material changes, we will update the date on this page and, where appropriate, provide additional notice.",
     ],
   },
 ];
@@ -96,7 +96,7 @@ export default function PrivacyPage() {
               className="inline-flex min-h-11 items-center rounded-xl px-1 text-sm font-bold transition-colors hover:opacity-80 focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:ring-offset-2 focus:ring-offset-[var(--background)]"
               style={{ color: "var(--accent)" }}
             >
-              BrickVal
+              BrickValue
             </Link>
             <Link
               href="/scan"
@@ -119,10 +119,10 @@ export default function PrivacyPage() {
                 className="font-display text-4xl font-extrabold leading-[1.02] tracking-normal sm:text-5xl"
                 style={{ color: "var(--foreground)" }}
               >
-                How BrickVal handles your data
+                How BrickValue handles your data
               </h1>
               <p className="max-w-2xl text-base leading-7 sm:text-lg" style={{ color: "var(--muted-strong)" }}>
-                This page explains what BrickVal collects, why it is needed, who helps process it, and how to ask for deletion or support.
+                This page explains what BrickValue collects, why it is needed, who helps process it, and how to ask for deletion or support.
               </p>
             </div>
             <div

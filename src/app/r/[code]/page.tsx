@@ -16,14 +16,14 @@ export default async function ReferralPage({
         <div className="mb-8 flex items-center gap-3">
           <div className="grid h-12 w-12 place-items-center rounded-[16px] bg-[var(--accent)] text-xl font-black">B</div>
           <div>
-            <p className="font-display text-xl font-black">BrickVal</p>
+            <p className="font-display text-xl font-black">BrickValue</p>
             <p className="text-sm text-[var(--muted)]">LEGO collection value</p>
           </div>
         </div>
         <p className="mb-3 text-sm font-extrabold uppercase tracking-[0.12em] text-[var(--muted)]">Friend invite</p>
         <h1 className="font-display text-4xl font-black leading-tight">Find the value in your collection.</h1>
         <p className="mt-4 text-base leading-7 text-[var(--muted-strong)]">
-          Open this link in BrickVal to claim your invite, or download the app and enter the code below.
+          Open this link in BrickValue to claim your invite, or download the app and enter the code below.
         </p>
         <div className="mt-7 rounded-[18px] bg-[var(--surface)] px-5 py-4 text-center font-mono text-2xl font-black tracking-[0.18em]">
           {safeCode || "INVITE"}
@@ -33,7 +33,7 @@ export default async function ReferralPage({
             href={`brickval://referral/${safeCode}`}
             className="inline-flex min-h-12 items-center justify-center rounded-[16px] bg-[var(--accent)] px-5 text-base font-extrabold text-[var(--accent-fg)] transition hover:bg-[var(--accent-hover)]"
           >
-            Open BrickVal
+            Open BrickValue
           </a>
           <a
             href={appStoreUrl}
@@ -44,7 +44,7 @@ export default async function ReferralPage({
             Download on the App Store
           </a>
           <Link href="/" className="pt-2 text-center text-sm font-bold text-[var(--muted)] hover:text-[var(--foreground)]">
-            Learn about BrickVal
+            Learn about BrickValue
           </Link>
         </div>
       </section>

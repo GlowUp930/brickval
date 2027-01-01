@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * BrickVal logo — a top-down 2×2 LEGO brick icon with scan-bracket corners.
+ * BrickValue logo — a top-down 2×2 LEGO brick icon with scan-bracket corners.
  * Matches the app icon design: yellow brick, grey viewfinder brackets, dark bg.
  *
  * Sizes:
@@ -72,7 +72,7 @@ export function Logo({ size = "md", showText = true, className = "" }: LogoProps
           style={{ color: "var(--foreground)" }}
         >
           Brick
-          <span style={{ color: "var(--accent)" }}>Val</span>
+          <span style={{ color: "var(--accent)" }}>Value</span>
         </span>
       )}
     </div>

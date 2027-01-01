@@ -55,16 +55,16 @@ export default function UpgradePage() {
         {/* Price */}
         <div className="rounded-2xl p-5" style={{ background: "var(--surface-2)", border: "1px solid var(--border)" }}>
           <p className="text-4xl font-black" style={{ color: "var(--foreground)" }}>
-            A$9.99
+            US$9.99
             <span className="text-base font-normal" style={{ color: "var(--muted)" }}>
               {" "}/ month
             </span>
           </p>
           <p className="text-sm mt-1 font-medium" style={{ color: "var(--accent)" }}>
-            Or A$79.99/year with a 7-day free trial
+            Or US$49.99/year with a 7-day free trial
           </p>
           <p className="text-xs mt-1" style={{ color: "var(--muted)" }}>
-            Subscription managed securely by Apple on iOS
+            Prices vary by country. Subscription managed securely by Apple on iOS
           </p>
         </div>
 

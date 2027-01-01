@@ -1,8 +1,9 @@
 "use server";
 
-import { auth, currentUser } from "@clerk/nextjs/server";
+import { currentUser } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 import { getAppUrl } from "@/lib/app-url";
+import { signedInUserID } from "@/lib/signed-in-user";
 import { stripe } from "@/lib/stripe";
 
 // Legacy web checkout configuration. The current BrickValue Pro offer is
@@ -10,7 +11,7 @@ import { stripe } from "@/lib/stripe";
 const STRIPE_PRICE_ID = process.env.STRIPE_PRICE_ID ?? "";
 
 export async function createCheckoutSession() {
-  const { userId } = await auth();
+  const userId = await signedInUserID();
   if (!userId) redirect("/account");
 
   if (!STRIPE_PRICE_ID) {
@@ -28,7 +29,7 @@ export async function createCheckoutSession() {
     mode: "payment",
     payment_method_types: ["card"],
     ...(email ? { customer_email: email } : {}),
-    // clerk_user_id in session metadata so webhook can resolve the BrickVal user
+    // clerk_user_id in session metadata so webhook can resolve the BrickValue user
     // on checkout.session.completed.
     metadata: {
       clerk_user_id: userId,

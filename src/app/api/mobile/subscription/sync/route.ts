@@ -1,12 +1,12 @@
-import { auth } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 
 import { getMonetizationStatus, refreshProEntitlement } from "@/lib/scan-gate";
+import { signedInUserID } from "@/lib/signed-in-user";
 
 export async function POST() {
   let userId: string | null = null;
   try {
-    userId = (await auth()).userId;
+    userId = await signedInUserID();
   } catch {
     return NextResponse.json({ error: "authentication_unavailable", message: "Sign-in is temporarily unavailable." }, { status: 401 });
   }

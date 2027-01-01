@@ -1,6 +1,6 @@
-import { auth } from "@clerk/nextjs/server";
 import { NextRequest, NextResponse } from "next/server";
 
+import { signedInUserID } from "@/lib/signed-in-user";
 import { supabase } from "@/lib/supabase";
 
 type DevicePayload = {
@@ -24,7 +24,7 @@ function isValidText(value: unknown, maxLength: number): value is string {
 export async function POST(req: NextRequest) {
   let userId: string | null = null;
   try {
-    userId = (await auth()).userId;
+    userId = await signedInUserID();
   } catch {
     // Anonymous users can still use local reminders. The device token is only
     // useful for a future signed-in account alert.
@@ -53,7 +53,7 @@ export async function POST(req: NextRequest) {
   }
 
   // Anonymous devices may use local reminders, but only an authenticated
-  // Clerk user can register for account-action APNs alerts.
+  // user can register for account-action APNs alerts.
   const subscriberID = userId;
   const languageCode = supportedLanguageCodes.has(body.languageCode ?? "") ? body.languageCode! : "en";
 
@@ -83,7 +83,7 @@ export async function POST(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   let userId: string | null = null;
   try {
-    userId = (await auth()).userId;
+    userId = await signedInUserID();
   } catch {
     // Device removal is only available to authenticated users.
   }

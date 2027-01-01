@@ -3,9 +3,9 @@ import Link from "next/link";
 import { Logo } from "@/components/Logo";
 
 export const metadata: Metadata = {
-  title: "Terms — Brickvalue.live",
+  title: "Terms | BrickValue",
   description:
-    "Read the BrickVal terms for LEGO set identification, USD market value estimates, purchases, subscriptions, account deletion, and LEGO trademark disclaimers.",
+    "Read the BrickValue terms for LEGO set identification, USD market value estimates, purchases, subscriptions, account deletion, and LEGO trademark disclaimers.",
   alternates: {
     canonical: "/terms",
   },
@@ -27,16 +27,16 @@ export default function TermsPage() {
         Terms of Use
       </h1>
       <p className="text-sm mb-6" style={{ color: "var(--muted)" }}>
-        Last updated: June 5, 2026
+        Last updated: December 29, 2026
       </p>
 
       <div className="flex flex-col gap-6 text-sm leading-relaxed" style={{ color: "var(--muted)" }}>
         <section>
           <h2 className="text-lg font-bold mb-2" style={{ color: "var(--foreground)" }}>
-            What BrickVal Does
+            What BrickValue Does
           </h2>
           <p>
-            BrickVal helps identify LEGO sets, minifigures, and parts from photos and shows estimated USD market values from third-party marketplace data. Prices are estimates, not guaranteed sale prices or formal appraisals.
+            BrickValue helps identify LEGO sets, minifigures, and parts from photos and shows estimated USD market values from third-party marketplace data. Prices are estimates, not guaranteed sale prices or formal appraisals.
           </p>
         </section>
 
@@ -45,7 +45,7 @@ export default function TermsPage() {
             Purchases and Subscriptions
           </h2>
           <p>
-            BrickVal Pro unlocks paid app features such as increased scan access. Purchases made in the iOS app are processed by Apple through the App Store. You can manage or cancel Apple subscriptions in your Apple ID account settings.
+            BrickValue Pro unlocks paid app features such as increased scan access. Purchases made in the iOS app are processed by Apple through the App Store. You can manage or cancel Apple subscriptions in your Apple ID account settings.
           </p>
           <p className="mt-3">
             Apple&apos;s standard end user license agreement applies to the iOS app unless Apple requires different terms. You can read it at{" "}
@@ -60,7 +60,7 @@ export default function TermsPage() {
             Accounts and Deletion
           </h2>
           <p>
-            You can delete your BrickVal account from the app or from the{" "}
+            You can delete your BrickValue account from the app or from the{" "}
             <Link href="/delete-account" className="underline" style={{ color: "var(--foreground)" }}>
               Delete Account
             </Link>{" "}
@@ -73,7 +73,16 @@ export default function TermsPage() {
             LEGO Disclaimer
           </h2>
           <p>
-            BrickVal is an independent app and is not sponsored, authorized, or endorsed by the LEGO Group. LEGO and related marks belong to their respective owners.
+            BrickValue is an independent app and is not sponsored, authorized, or endorsed by the LEGO Group. LEGO and related marks belong to their respective owners.
+          </p>
+        </section>
+
+        <section>
+          <h2 className="text-lg font-bold mb-2" style={{ color: "var(--foreground)" }}>
+            BrickLink Data
+          </h2>
+          <p>
+            The term &apos;BrickLink&apos; is a trademark of the LEGO Group BrickLink. This application uses the BrickLink API but is not endorsed or certified by LEGO BrickLink, Inc.
           </p>
         </section>
 
@@ -82,7 +91,7 @@ export default function TermsPage() {
             Contact
           </h2>
           <p>
-            For support or terms questions, email privacy@brickvalue.live.
+            For support or terms questions, email HelloBrickval@outlook.com.
           </p>
         </section>
       </div>

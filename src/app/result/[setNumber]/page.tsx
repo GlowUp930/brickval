@@ -1,10 +1,10 @@
-import { auth } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 import { getExchangeRates } from "@/lib/frankfurter";
 import { getEbayMarketData } from "@/lib/ebay";
 import { getBrickLinkMarketData } from "@/lib/bricklink";
 import { getBricksetRrp } from "@/lib/brickset";
 import { computePricing } from "@/lib/compute-pricing";
+import { signedInUserID } from "@/lib/signed-in-user";
 import { PriceReveal } from "@/components/result/PriceReveal";
 import Link from "next/link";
 import { BrandMark } from "@/components/BrandMark";
@@ -14,8 +14,7 @@ interface Props {
 }
 
 export default async function ResultPage({ params }: Props) {
-  const { userId } = await auth();
-  if (!userId) redirect("/sign-in");
+  if (!await signedInUserID()) redirect("/sign-in");
 
   const { setNumber } = await params;
   const cleanedSetNumber = setNumber.replace(/[^0-9]/g, "");

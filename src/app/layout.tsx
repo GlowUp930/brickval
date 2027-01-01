@@ -5,9 +5,9 @@ import { Analytics } from "@vercel/analytics/next";
 import "./globals.css";
 
 const siteUrl = "https://brickvalue.live";
-const title = "BrickVal - LEGO Set Value Scanner";
+const title = "BrickValue - LEGO Set Value Scanner";
 const description =
-  "Scan a LEGO set or minifigure and get its current USD market value, retirement status, and pricing evidence from BrickLink and eBay.";
+  "Scan LEGO minifigures and sets to see what they sell for, based on completed BrickLink sales.";
 
 const display = Bricolage_Grotesque({
   variable: "--font-display",
@@ -25,7 +25,7 @@ const body = Manrope({
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
-  applicationName: "BrickVal",
+  applicationName: "BrickValue",
   title,
   description,
   alternates: {
@@ -41,7 +41,7 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     url: siteUrl,
-    siteName: "BrickVal",
+    siteName: "BrickValue",
     title,
     description,
     images: [
@@ -49,7 +49,7 @@ export const metadata: Metadata = {
         url: "/icon.png",
         width: 512,
         height: 512,
-        alt: "BrickVal app icon",
+        alt: "BrickValue app icon",
       },
     ],
   },

@@ -238,7 +238,7 @@ export default function MinifigResultPage() {
       ? `${displayName} — ${usd.format(heroUsd)} market value`
       : displayName;
     if (typeof navigator !== "undefined" && navigator.share) {
-      try { await navigator.share({ title: "BrickVal", text, url }); return; }
+      try { await navigator.share({ title: "BrickValue", text, url }); return; }
       catch { /* cancelled */ }
     }
     try {

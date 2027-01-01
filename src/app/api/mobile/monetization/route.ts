@@ -1,15 +1,15 @@
-import { auth } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 
 import {
   getMonetizationStatus,
   grandfatherBulkIntroductoryCredit,
 } from "@/lib/scan-gate";
+import { signedInUserID } from "@/lib/signed-in-user";
 
 export async function GET() {
   let userId: string | null = null;
   try {
-    userId = (await auth()).userId;
+    userId = await signedInUserID();
   } catch (error) {
     console.warn("[monetization] Auth unavailable; returning guest policy.", error);
   }
@@ -23,7 +23,7 @@ export async function GET() {
 export async function POST(request: Request) {
   let userId: string | null = null;
   try {
-    userId = (await auth()).userId;
+    userId = await signedInUserID();
   } catch {
     userId = null;
   }

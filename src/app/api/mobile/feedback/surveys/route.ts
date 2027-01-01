@@ -1,4 +1,3 @@
-import { auth } from "@clerk/nextjs/server";
 import { NextRequest, NextResponse } from "next/server";
 
 import {
@@ -6,12 +5,13 @@ import {
   isValidProductFeedbackPayload,
   type ProductFeedbackPayload,
 } from "@/lib/product-feedback";
+import { signedInUserID } from "@/lib/signed-in-user";
 import { supabase } from "@/lib/supabase";
 
 export async function POST(req: NextRequest) {
   let userId: string | null = null;
   try {
-    userId = (await auth()).userId;
+    userId = await signedInUserID();
   } catch {
     // Anonymous feedback is supported with the installation identifier.
   }

@@ -4,9 +4,9 @@ import { Logo } from "@/components/Logo";
 import { DeleteAccountForm } from "./DeleteAccountForm";
 
 export const metadata: Metadata = {
-  title: "Delete Your Account — Brickvalue.live",
+  title: "Delete Your Account | BrickValue",
   description:
-    "Delete your BrickVal account and understand what account data, scan counters, and subscription status will be removed.",
+    "Delete your BrickValue account and understand what account data, scan counters, and subscription status will be removed.",
   alternates: {
     canonical: "/delete-account",
   },
@@ -38,7 +38,7 @@ export default function DeleteAccountPage() {
         </p>
 
         <ul className="list-disc pl-5 flex flex-col gap-1.5">
-          <li>Your Brickvalue account and sign-in credentials</li>
+          <li>Your BrickValue account and sign-in credentials</li>
           <li>Your scan history counter</li>
           <li>Any subscription status linked to your account</li>
         </ul>
@@ -58,7 +58,7 @@ export default function DeleteAccountPage() {
         </div>
 
         <p className="text-xs mt-8" style={{ color: "var(--muted)" }}>
-          Questions? Email privacy@brickvalue.live — we respond within 48 hours.
+          Questions? Email HelloBrickval@outlook.com — we respond within 48 hours.
         </p>
       </div>
     </main>

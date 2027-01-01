@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { supabase } from "@/lib/supabase";
 import { getMonetizationPolicy } from "@/lib/monetization-policy";
-import { auth } from "@clerk/nextjs/server";
 import { NextRequest, NextResponse } from "next/server";
 
 import {
@@ -10,6 +9,7 @@ import {
   getOrCreateReferralCode,
   getReferralStatus,
 } from "@/lib/referrals";
+import { signedInUserID } from "@/lib/signed-in-user";
 
 export async function GET() {
   const userId = await authenticatedUserID();
@@ -123,7 +123,7 @@ export async function POST(request: NextRequest) {
 
 async function authenticatedUserID(): Promise<string | null> {
   try {
-    return (await auth()).userId;
+    return await signedInUserID();
   } catch {
     return null;
   }
