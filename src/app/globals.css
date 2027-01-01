@@ -75,7 +75,7 @@
     letter-spacing: -0.04em;
     text-wrap: balance;
   }
-  .home :is(a, button, select, [role="slider"]):focus-visible {
+  :is(.home, .guide) :is(a, button, select, [role="slider"]):focus-visible {
     outline: 3px solid var(--color-sold);
     outline-offset: 3px;
   }
@@ -114,7 +114,7 @@
     from { transform: translateY(10px); opacity: 0; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .home *, .home ::before, .home ::after {
+    :is(.home, .guide) *, .home ::before, .home ::after {
       animation: none !important;
       transition: none !important;
     }

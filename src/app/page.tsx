@@ -2,35 +2,16 @@ import { Figtree } from "next/font/google";
 import Image from "next/image";
 import Link from "next/link";
 import { BrandMark } from "@/components/BrandMark";
-import { APP_STORE_URL, AppStoreBadge } from "@/components/home/AppStoreBadge";
+import { AppStoreBadge } from "@/components/home/AppStoreBadge";
 import { DemoVideo } from "@/components/home/DemoVideo";
 import { LatestSales } from "@/components/home/LatestSales";
 import { LotGuess } from "@/components/home/LotGuess";
 import { SetHistory } from "@/components/home/SetHistory";
+import { APP_STORE_URL, GUIDES, homeStructuredData, pageMetadata } from "@/lib/site";
 
 const figtree = Figtree({ variable: "--font-display", subsets: ["latin"], display: "swap" });
 
-const structuredData = {
-  "@context": "https://schema.org",
-  "@type": "SoftwareApplication",
-  name: "BrickValue",
-  applicationCategory: "LifestyleApplication",
-  operatingSystem: "iOS",
-  url: "https://brickvalue.live",
-  description: "Scan LEGO minifigures and sets to see what they sell for, based on completed BrickLink sales.",
-  offers: {
-    "@type": "Offer",
-    price: "0",
-    priceCurrency: "USD",
-  },
-  image: "https://brickvalue.live/icon.png",
-  publisher: {
-    "@type": "Organization",
-    name: "BrickValue",
-    url: "https://brickvalue.live",
-    logo: "https://brickvalue.live/icon.png",
-  },
-};
+export const metadata = pageMetadata("/");
 
 const badges = [
   { name: "TinyLaunch", src: "/home/tinylaunch.svg", width: 440, height: 136, size: "h-9 min-[821px]:h-[46px]" },
@@ -45,7 +26,7 @@ const LOGO_COPIES = 8;
 export default function HomePage() {
   return (
     <main id="top" className={`${figtree.variable} home min-h-dvh overflow-x-clip bg-white font-display font-medium text-ink`}>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(homeStructuredData) }} />
 
       <header className="mx-auto flex max-w-[1240px] items-center justify-between gap-6 px-7 py-5">
         <BrandMark iconClassName="h-10 w-10" textClassName="text-xl" />
@@ -116,6 +97,9 @@ export default function HomePage() {
       </section>
 
       <footer className="mx-auto flex max-w-[1240px] flex-wrap justify-between gap-x-10 gap-y-5 px-7 pt-10 pb-14 text-[15px] leading-normal text-quiet">
+        <nav aria-label="Guides" className="flex w-full flex-wrap gap-x-[26px] gap-y-3 font-bold text-ink underline underline-offset-2">
+          {GUIDES.map(({ href, label }) => <Link key={href} href={href} prefetch={false}>{label}</Link>)}
+        </nav>
         <p className="max-w-[44em]">LEGO is a trademark of the LEGO Group, which does not sponsor or endorse BrickValue.</p>
         <nav aria-label="Contact and legal" className="flex flex-wrap gap-x-[26px] gap-y-3 text-ink underline underline-offset-2">
           <a href="mailto:HelloBrickval@outlook.com">HelloBrickval@outlook.com</a>

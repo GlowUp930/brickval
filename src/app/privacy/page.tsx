@@ -1,11 +1,7 @@
-import type { Metadata } from "next";
 import Link from "next/link";
+import { pageMetadata } from "@/lib/site";
 
-export const metadata: Metadata = {
-  title: "Privacy Policy | BrickValue",
-  description:
-    "Privacy policy for BrickValue, including data collection, camera use, payments, analytics, and account deletion.",
-};
+export const metadata = pageMetadata("/privacy");
 
 const lastUpdated = "September 5, 2026";
 
