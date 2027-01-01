@@ -5,6 +5,9 @@ import { useRouter } from "next/navigation";
 import { AnimatePresence } from "framer-motion";
 import { Camera, Upload } from "lucide-react";
 import { LegoLoader } from "@/components/LegoLoader";
+import { sendScan } from "@/lib/web-scan";
+import { ProPrompt } from "./ProPrompt";
+import { useSignedOut } from "./useSignedOut";
 
 const MAX_PIXELS_SET = 1_150_000;          // ~1.1 MP is fine for box OCR
 const MAX_PIXELS_MINIFIG = 3_000_000;      // keep detail for prints
@@ -51,12 +54,17 @@ export function ImageUploader({ mode, onManualEntry }: Props) {
   const [isLoading, setIsLoading] = useState(false);
   const [loadingMessage, setLoadingMessage] = useState("Scanning...");
   const [error, setError] = useState<string | null>(null);
+  const [needsPro, setNeedsPro] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [candidateOptions, setCandidateOptions] = useState<Candidate[]>([]);
   const router = useRouter();
+  const signedOut = useSignedOut();
 
   async function handleFile(file: File) {
-    setIsLoading(true); setError(null); setCandidateOptions([]);
+    setError(null); setNeedsPro(signedOut); setCandidateOptions([]);
+    // Result pages need a sign-in, so ask for it before the scan, not after.
+    if (signedOut) return;
+    setIsLoading(true);
     setLoadingMessage(mode === "minifig" ? "Identifying minifigure..." : "Reading set number...");
 
     let compressed: Blob;
@@ -69,12 +77,11 @@ export function ImageUploader({ mode, onManualEntry }: Props) {
     const formData = new FormData();
     formData.append("image", compressed, "scan.jpg");
 
-    let data: { set_number: string | null; candidates?: Candidate[]; detections?: { id: string; score: number }[]; error?: string; message?: string };
-    try {
-      const res = await fetch(`/api/identify?mode=${mode}`, { method: "POST", body: formData });
-      data = await res.json();
-      if (!res.ok) { setError(data.message ?? "Something went wrong. Please try again."); setIsLoading(false); return; }
-    } catch { setError("Network error. Check your connection and try again."); setIsLoading(false); return; }
+    const reply = await sendScan<{ set_number: string | null; candidates?: Candidate[]; detections?: { id: string; score: number }[] }>(
+      `/api/identify?mode=${mode}`, { method: "POST", body: formData }
+    );
+    if ("error" in reply) { setError(reply.error); setNeedsPro(reply.needsPro); setIsLoading(false); return; }
+    const { data } = reply;
 
     // ── Minifig mode: normalize detections into candidates ──
     if (mode === "minifig" && !data.candidates?.length && (data.detections?.length ?? 0) > 0) {
@@ -199,7 +206,9 @@ export function ImageUploader({ mode, onManualEntry }: Props) {
         <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={handleChange} />
         <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={handleChange} />
 
-        {error && <p className="text-sm text-center mt-1" style={{ color: "var(--red)" }}>{error}</p>}
+        {needsPro
+          ? <div className="mt-1 text-center"><ProPrompt message={error} /></div>
+          : error && <p className="text-sm text-center mt-1" style={{ color: "var(--red)" }}>{error}</p>}
 
         {candidateOptions.length > 0 && (
           <div className="mt-2 w-full rounded-xl p-3" style={{ background: "var(--surface-2)", border: "1px solid var(--border)" }}>

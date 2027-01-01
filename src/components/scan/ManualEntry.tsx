@@ -4,7 +4,9 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence } from "framer-motion";
 import { LegoLoader } from "@/components/LegoLoader";
-import { appStoreUrl } from "@/lib/site";
+import { sendScan } from "@/lib/web-scan";
+import { ProPrompt } from "./ProPrompt";
+import { useSignedOut } from "./useSignedOut";
 
 export function ManualEntry() {
   const [value, setValue] = useState("");
@@ -12,6 +14,7 @@ export function ManualEntry() {
   const [needsPro, setNeedsPro] = useState(false);
   const [loading, setLoading] = useState(false);
   const router = useRouter();
+  const signedOut = useSignedOut();
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -21,31 +24,22 @@ export function ManualEntry() {
       return;
     }
     setError(null);
-    setNeedsPro(false);
+    setNeedsPro(signedOut);
+    // Result pages need a sign-in, so ask for it before the lookup, not after.
+    if (signedOut) return;
     setLoading(true);
-    try {
-      const res = await fetch("/api/lookup", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ setNumber: cleaned, mode: "set" }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.status === 402) {
-        setNeedsPro(true);
-        setError(data.message ?? "Subscribe to BrickValue Pro to continue.");
-        setLoading(false);
-        return;
-      }
-      if (!res.ok) {
-        setError(data.message ?? "Something went wrong. Please try again.");
-        setLoading(false);
-        return;
-      }
-      router.push(`/result/${cleaned}`);
-    } catch {
-      setError("Network error. Check your connection and try again.");
+    const reply = await sendScan("/api/lookup", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ setNumber: cleaned, mode: "set" }),
+    });
+    if ("error" in reply) {
+      setError(reply.error);
+      setNeedsPro(reply.needsPro);
       setLoading(false);
+      return;
     }
+    router.push(`/result/${cleaned}`);
   }
 
   return (
@@ -90,16 +84,9 @@ export function ManualEntry() {
             Look up
           </button>
         </div>
-        {error && <p className="text-sm" style={{ color: "var(--red)" }}>{error}</p>}
-        {needsPro && (
-          <a
-            href={appStoreUrl("scanner-pro")}
-            className="text-sm font-semibold underline underline-offset-2"
-            style={{ color: "var(--foreground)" }}
-          >
-            Get BrickValue on the App Store
-          </a>
-        )}
+        {needsPro
+          ? <ProPrompt message={error} />
+          : error && <p className="text-sm" style={{ color: "var(--red)" }}>{error}</p>}
       </form>
     </>
   );
