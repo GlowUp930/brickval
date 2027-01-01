@@ -31,7 +31,7 @@ export function GuidePage({ heading, intro, example, firstSection, questions, ch
 
       <main className="mx-auto flex max-w-6xl flex-col gap-24 px-5 pt-8 pb-24 sm:px-8 md:gap-32 md:pt-14 md:pb-32">
         <div className="grid items-start gap-x-16 gap-y-9 md:gap-y-14 lg:grid-cols-2 lg:grid-rows-[auto_auto_1fr]">
-          <h1 className="font-display text-[2.6rem] font-extrabold leading-[1.05] tracking-tight text-balance sm:text-5xl md:text-6xl lg:col-span-2 lg:text-7xl">{heading}</h1>
+          <h1 className="font-display text-[2.4rem] font-extrabold leading-[1.05] tracking-tight text-balance sm:text-5xl md:text-6xl lg:col-span-2 lg:text-7xl">{heading}</h1>
           <div className="flex flex-col items-start gap-7">
             <p className="max-w-md text-lg leading-8 text-[var(--muted-strong)] md:text-xl md:leading-9">{intro}</p>
             <AppStoreBadge />
@@ -64,7 +64,7 @@ export function GuidePage({ heading, intro, example, firstSection, questions, ch
       <footer className="mx-auto max-w-6xl px-5 pb-14 text-[15px] leading-6 sm:px-8">
         <div className="flex flex-col gap-7 border-t border-[var(--border)] pt-8">
           <nav aria-label="Guides" className="flex flex-wrap gap-x-6 gap-y-3 font-bold underline underline-offset-4">
-            {GUIDES.map(({ href, label }) => <Link key={href} href={href}>{label}</Link>)}
+            {GUIDES.map(({ href, label }) => <Link key={href} href={href} prefetch={false}>{label}</Link>)}
           </nav>
           <nav aria-label="Contact and legal" className="flex flex-wrap gap-x-6 gap-y-3 underline underline-offset-4">
             <a href="mailto:HelloBrickval@outlook.com">HelloBrickval@outlook.com</a>

@@ -98,7 +98,7 @@ export default function HomePage() {
 
       <footer className="mx-auto flex max-w-[1240px] flex-wrap justify-between gap-x-10 gap-y-5 px-7 pt-10 pb-14 text-[15px] leading-normal text-quiet">
         <nav aria-label="Guides" className="flex w-full flex-wrap gap-x-[26px] gap-y-3 font-bold text-ink underline underline-offset-2">
-          {GUIDES.map(({ href, label }) => <Link key={href} href={href}>{label}</Link>)}
+          {GUIDES.map(({ href, label }) => <Link key={href} href={href} prefetch={false}>{label}</Link>)}
         </nav>
         <p className="max-w-[44em]">LEGO is a trademark of the LEGO Group, which does not sponsor or endorse BrickValue.</p>
         <nav aria-label="Contact and legal" className="flex flex-wrap gap-x-[26px] gap-y-3 text-ink underline underline-offset-2">
