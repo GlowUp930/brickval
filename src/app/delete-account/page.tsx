@@ -1,16 +1,9 @@
-import type { Metadata } from "next";
 import Link from "next/link";
 import { Logo } from "@/components/Logo";
+import { pageMetadata } from "@/lib/site";
 import { DeleteAccountForm } from "./DeleteAccountForm";
 
-export const metadata: Metadata = {
-  title: "Delete Your Account | BrickValue",
-  description:
-    "Delete your BrickValue account and understand what account data, scan counters, and subscription status will be removed.",
-  alternates: {
-    canonical: "/delete-account",
-  },
-};
+export const metadata = pageMetadata("/delete-account");
 
 export default function DeleteAccountPage() {
   return (

@@ -1,13 +1,13 @@
 import type { MetadataRoute } from "next";
-
-const siteUrl = "https://brickvalue.live";
+import { SITE_URL } from "@/lib/site";
 
 export default function robots(): MetadataRoute.Robots {
   return {
     rules: [
       {
         userAgent: "*",
-        allow: ["/", "/privacy", "/terms", "/delete-account"],
+        // Public pages load their prices from this address, so search engines need it to see them.
+        allow: ["/", "/api/home-prices"],
         disallow: [
           "/account",
           "/api/",
@@ -18,7 +18,7 @@ export default function robots(): MetadataRoute.Robots {
         ],
       },
     ],
-    sitemap: `${siteUrl}/sitemap.xml`,
-    host: siteUrl,
+    sitemap: `${SITE_URL}/sitemap.xml`,
+    host: SITE_URL,
   };
 }

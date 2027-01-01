@@ -1,6 +1,5 @@
 import Image from "next/image";
-
-export const APP_STORE_URL = "https://apps.apple.com/app/id6771715475";
+import { APP_STORE_URL } from "@/lib/site";
 
 export function AppStoreBadge() {
   return (

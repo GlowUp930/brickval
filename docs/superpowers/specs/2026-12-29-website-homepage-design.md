@@ -18,7 +18,7 @@ explain the app by letting people use it: fast, premium and interactive, with a 
 5. **See what buyers really paid.** Says sold prices come from completed BrickLink sales, lists them,
    and carries BrickLink's required notice.
 6. **Call to action.** "Try It Free", the App Store badge and "Cancel anytime." No prices (asked for on 2026-12-29).
-7. **Footer.** Contact email, privacy, terms, and a link to the web scanner.
+7. **Footer.** Contact email, privacy, terms, and links to the web scanner and the four search pages.
 
 ## Rules
 
