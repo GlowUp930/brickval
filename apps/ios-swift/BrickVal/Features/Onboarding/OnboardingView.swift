@@ -1,5 +1,4 @@
 import AVFoundation
-import AuthenticationServices
 import ClerkKit
 import PhotosUI
 import PostHog
@@ -139,7 +138,7 @@ struct OnboardingView: View {
                     code: $referralCode,
                     message: referralMessage,
                     isClaiming: isClaimingReferral,
-                    isSignedIn: coordinator?.clerk?.user != nil,
+                    isSignedIn: coordinator?.signedInUserID != nil,
                     isPreview: false,
                     back: showAccountStep,
                     apply: applyReferralCode,
@@ -211,7 +210,7 @@ struct OnboardingView: View {
             }
         }
         .onChange(of: presentedSheet) { previous, current in
-            guard previous == .auth, current == nil, coordinator?.clerk?.user != nil else { return }
+            guard previous == .auth, current == nil, coordinator?.signedInUserID != nil else { return }
             if step == .referral, referralCode.count == 8 {
                 Task { await claimReferralCode() }
             } else {
@@ -350,6 +349,10 @@ struct OnboardingView: View {
     }
 
     private func authenticate(with provider: OnboardingAuthProvider) {
+        guard coordinator?.googleClientID == nil else {
+            presentSignIn()
+            return
+        }
         guard let clerk = coordinator?.clerk else {
             alertMessage = BrickValLocalization.localized("Sign-in is unavailable in this build. You can continue and sign in later from Profile.")
             return
@@ -377,20 +380,10 @@ struct OnboardingView: View {
                 }
             } catch {
                 authenticatingProvider = nil
-                guard !isAuthenticationCancellation(error) else { return }
+                guard !error.isSignInCancellation else { return }
                 alertMessage = BrickValLocalization.localized("Sign-in didn’t complete. Check your connection and try again.")
             }
         }
-    }
-
-    private func isAuthenticationCancellation(_ error: Error) -> Bool {
-        if let error = error as? ASAuthorizationError {
-            return error.code == .canceled
-        }
-        if let error = error as? ASWebAuthenticationSessionError {
-            return error.code == .canceledLogin
-        }
-        return false
     }
 
     private func finishOnboarding() {
@@ -410,15 +403,15 @@ struct OnboardingView: View {
         coordinator?.analytics.capture(
             PostHogEvent.onboardingCompleted,
             properties: [
-                "signed_in": coordinator?.clerk?.user != nil,
+                "signed_in": coordinator?.signedInUserID != nil,
                 "launch_kind": launchKind,
                 "is_replay": isReplay,
-                "completion_path": coordinator?.clerk?.user != nil ? "signed_in" : "guest",
+                "completion_path": coordinator?.signedInUserID != nil ? "signed_in" : "guest",
                 "onboarding_session_id": onboardingSessionID,
             ]
         )
-        if !monetization.policy.requiresSubscription, !isReplay, coordinator?.clerk?.user != nil {
-            preferences.referralCompletionUserID = coordinator?.clerk?.user?.id
+        if !monetization.policy.requiresSubscription, !isReplay, coordinator?.signedInUserID != nil {
+            preferences.referralCompletionUserID = coordinator?.signedInUserID
             preferences.referralOnboardingCompletionPending = true
             Task { await completeReferralOnboardingIfPossible() }
         }
@@ -436,7 +429,7 @@ struct OnboardingView: View {
             referralMessage = BrickValLocalization.localized("Enter the 8-character invite code.")
             return
         }
-        guard coordinator?.clerk?.user != nil else {
+        guard coordinator?.signedInUserID != nil else {
             referralMessage = BrickValLocalization.localized("Sign in to apply your invite code.")
             presentSignIn()
             return
@@ -474,7 +467,7 @@ struct OnboardingView: View {
     }
 
     private func completeReferralOnboardingIfPossible() async {
-        guard coordinator?.clerk?.user != nil else { return }
+        guard coordinator?.signedInUserID != nil else { return }
         do {
             let response = try await api.completeReferralOnboarding()
             preferences.referralOnboardingCompletionPending = false
@@ -578,7 +571,7 @@ private struct OnboardingDemoScreen: View {
                 .buttonStyle(OnboardingPressStyle())
                 .font(.subheadline)
                 .accessibilityLabel("Already have an account? Sign in")
-                .accessibilityHint("Opens email, Apple, and Google sign-in options")
+                .accessibilityHint("Opens Apple and Google sign-in options")
                 .accessibilityIdentifier("onboarding.signIn")
 
                 PurchaseRestoreButton()

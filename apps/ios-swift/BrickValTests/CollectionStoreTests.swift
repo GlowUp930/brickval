@@ -93,6 +93,47 @@ struct CollectionStoreTests {
         #expect(try await firstRepo.load().map(\.setNumber) == ["99"])
     }
 
+    /// Someone signs out, saves figures, then signs back in. Without a question, those figures vanish.
+    @Test func itemsSavedWhileSignedOutJoinTheAccountsCollection() async throws {
+        let url = temporaryURL()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let account = CollectionStore(repository: CollectionRepository(fileURL: url, accountID: "collector"))
+        try await account.add([fixture(quantity: 2, number: "shared"), fixture(quantity: 5, number: "account")], isPro: true)
+        try await Task.sleep(for: .milliseconds(20))
+        let signedOut = CollectionStore(repository: CollectionRepository(fileURL: url))
+        try await signedOut.add([fixture(quantity: 1, number: "shared"), fixture(quantity: 3, number: "new")], isPro: true)
+
+        let back = CollectionStore(repository: CollectionRepository(fileURL: url, accountID: "collector"))
+        await back.load()
+        #expect(back.needsOwnershipChoice && back.totalQuantity == 7)
+        await back.chooseOwnership(importExisting: true)
+
+        #expect(!back.needsOwnershipChoice)
+        #expect(back.items.first?.setNumber == "new")
+        #expect(back.items.map { "\($0.setNumber) \($0.quantity)" }.sorted() == ["account 5", "new 3", "shared 3"])
+        #expect(try await CollectionRepository(fileURL: url).load().isEmpty)
+    }
+
+    @Test func leavingSignedOutItemsKeepsBothCollectionsAndIsNotAskedAgain() async throws {
+        let url = temporaryURL()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let account = CollectionStore(repository: CollectionRepository(fileURL: url, accountID: "collector"))
+        try await account.add(fixture(quantity: 5, number: "account"), isPro: true)
+        try await Task.sleep(for: .milliseconds(20))
+        let signedOut = CollectionStore(repository: CollectionRepository(fileURL: url))
+        try await signedOut.add(fixture(quantity: 3, number: "new"), isPro: true)
+
+        let back = CollectionStore(repository: CollectionRepository(fileURL: url, accountID: "collector"))
+        await back.load()
+        await back.chooseOwnership(importExisting: false)
+        #expect(!back.needsOwnershipChoice && back.items.map(\.setNumber) == ["account"])
+
+        let reopened = CollectionStore(repository: CollectionRepository(fileURL: url, accountID: "collector"))
+        await reopened.load()
+        #expect(!reopened.needsOwnershipChoice && reopened.totalQuantity == 5)
+        #expect(try await CollectionRepository(fileURL: url).load().map(\.setNumber) == ["new"])
+    }
+
     @Test func incompleteClaimResumesForOnlyItsOriginalAccount() async throws {
         let url = temporaryURL()
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
@@ -154,8 +195,8 @@ struct CollectionStoreTests {
         let key = "collection.accountDeletionCleanupPending." + CollectionRepository.key("deleted")
         defaults.set(true, forKey: key)
         let signedOut = CollectionStore(repository: unassigned, defaults: defaults)
-        await signedOut.loadIfNeeded(cleanupOnly: true)
-        #expect(signedOut.items.isEmpty && !defaults.bool(forKey: key))
+        await signedOut.loadIfNeeded()
+        #expect(signedOut.totalQuantity == 7 && !defaults.bool(forKey: key))
         #expect(try await deleted.load().isEmpty)
         #expect(try await kept.load().first?.quantity == 5)
         #expect(try await unassigned.load().first?.quantity == 7)

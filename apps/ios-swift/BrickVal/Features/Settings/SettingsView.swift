@@ -42,13 +42,13 @@ struct SettingsView: View {
 
     private func presentAccount() {
         coordinator?.hangDiagnostics.request(
-            .account, from: .profile, includesAuthentication: coordinator?.clerk?.user == nil
+            .account, from: .profile, includesAuthentication: coordinator?.signedInUserID == nil
         )
         presentedSheet = .account
     }
 
     private var selectedAvatar: CollectorAvatar {
-        guard coordinator?.clerk?.user != nil else { return .classic }
+        guard coordinator?.signedInUserID != nil else { return .classic }
         return CollectorAvatar.selected(from: preferences.avatarName)
     }
 
@@ -565,13 +565,13 @@ struct SettingsView: View {
 
     private var accountStatusTitle: String {
         if coordinator?.clerk == nil { return BrickValLocalization.localized("Local collector profile") }
-        return coordinator?.clerk?.user == nil
+        return coordinator?.signedInUserID == nil
             ? BrickValLocalization.localized("Sign in to customize")
             : BrickValLocalization.localized("Signed in collector")
     }
 
     private var accountActionTitle: String {
-        coordinator?.clerk?.user == nil
+        coordinator?.signedInUserID == nil
             ? BrickValLocalization.localized("Sign in or create account")
             : BrickValLocalization.localized("Account")
     }
@@ -580,8 +580,8 @@ struct SettingsView: View {
         if coordinator?.clerk == nil {
             return BrickValLocalization.localized("Profile is saved on this device. Clerk sign-in is not configured.")
         }
-        return coordinator?.clerk?.user == nil
-            ? BrickValLocalization.localized("Sync identity before upgrading")
+        return coordinator?.signedInUserID == nil
+            ? BrickValLocalization.localized("Optional. Use Pro on your other devices.")
             : BrickValLocalization.localized("Manage profile and sign-in details")
     }
 

@@ -37,15 +37,30 @@ actor CollectionRepository {
     }
 
     func needsOwnershipChoice() -> Bool {
-        guard ownerKey != nil, !FileManager.default.fileExists(atPath: fileURL.path(percentEncoded: false)),
-              FileManager.default.fileExists(atPath: unassignedURL.path(percentEncoded: false)) else { return false }
+        guard ownerKey != nil, let savedSignedOut = modificationDate(of: unassignedURL) else { return false }
+        // An account with a collection here is asked only about items saved since, while signed out.
+        if let savedToAccount = modificationDate(of: fileURL), savedToAccount >= savedSignedOut { return false }
         // Don't silently discard a damaged legacy file. Claiming it will run
         // normal backup recovery in the account's own store.
         return (try? decoder.decode([CollectionItem].self, from: Data(contentsOf: unassignedURL)).isEmpty) != true
     }
 
-    func chooseOwnership(importExisting: Bool) throws {
+    private func modificationDate(of url: URL) -> Date? {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path(percentEncoded: false))
+        return attributes?[.modificationDate] as? Date
+    }
+
+    func chooseOwnership(importExisting: Bool) async throws {
         guard needsOwnershipChoice() else { return }
+        if FileManager.default.fileExists(atPath: fileURL.path(percentEncoded: false)) {
+            guard importExisting else {
+                // The date records the choice. The account's collection stays as it is.
+                try FileManager.default.setAttributes([.modificationDate: Date.now], ofItemAtPath: fileURL.path(percentEncoded: false))
+                return
+            }
+            try await addItems(from: CollectionRepository(unassigned: unassignedURL, owner: nil))
+            return
+        }
         guard importExisting else {
             // A separate empty file records the choice for this account only.
             try replace(with: [])
@@ -55,6 +70,19 @@ actor CollectionRepository {
         // import can only be resumed by the account that claimed it.
         try FileManager.default.moveItem(at: unassignedURL, to: importURL)
         try finishImportIfNeeded()
+    }
+
+    /// Only for two accounts the server says belong to the same person.
+    func moveItems(fromAccount accountID: String) async throws {
+        let other = CollectionRepository(unassigned: unassignedURL, owner: Self.key(accountID))
+        guard try await !other.isEmpty() else { return }
+        try await addItems(from: other)
+    }
+
+    private func addItems(from other: CollectionRepository) async throws {
+        // Save before removing, so an interruption can't lose anything.
+        try await replace(with: load().adding(other.load().reversed()))
+        try await other.removeAll()
     }
 
     private func finishImportIfNeeded() throws {

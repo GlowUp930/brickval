@@ -1,4 +1,3 @@
-import ClerkKit
 import SwiftUI
 
 struct AccountView: View {
@@ -15,7 +14,7 @@ struct AccountView: View {
     @ViewBuilder
     private var accountContent: some View {
         if let clerk = coordinator?.clerk {
-            ConfiguredAccountView()
+            ConfiguredAccountView(isSignedIn: coordinator?.signedInUserID != nil)
                 .environment(clerk)
         } else {
             ScrollView {
@@ -31,14 +30,14 @@ struct AccountView: View {
 }
 
 private struct ConfiguredAccountView: View {
-    @Environment(Clerk.self) private var clerk
+    let isSignedIn: Bool
 
     var body: some View {
         Group {
-            if clerk.user == nil {
-                signedOutAccountView
-            } else {
+            if isSignedIn {
                 signedInAccountView
+            } else {
+                signedOutAccountView
             }
         }
     }

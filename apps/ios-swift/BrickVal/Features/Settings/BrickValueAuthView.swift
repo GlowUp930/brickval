@@ -8,6 +8,22 @@ struct BrickValueAuthView: View {
     let isDismissible: Bool
 
     var body: some View {
+        Group {
+            if let coordinator, let googleClientID = coordinator.googleClientID {
+                SignInView(
+                    googleClientID: googleClientID,
+                    model: SignInModel(signIn: coordinator.signIn(with:)),
+                    finish: coordinator.begin
+                )
+            } else {
+                clerkForm
+            }
+        }
+        .onAppear { coordinator?.hangDiagnostics.record(.authentication, .appeared) }
+        .onDisappear { coordinator?.hangDiagnostics.record(.authentication, .disappeared) }
+    }
+
+    private var clerkForm: some View {
         AuthView(isDismissible: isDismissible)
             .clerkAppIconView {
                 Image("OnboardingLogo")
@@ -18,8 +34,6 @@ struct BrickValueAuthView: View {
                     .accessibilityLabel("BrickValue")
             }
             .environment(\.clerkTheme, authTheme)
-            .onAppear { coordinator?.hangDiagnostics.record(.authentication, .appeared) }
-            .onDisappear { coordinator?.hangDiagnostics.record(.authentication, .disappeared) }
     }
 
     private var authTheme: ClerkTheme {

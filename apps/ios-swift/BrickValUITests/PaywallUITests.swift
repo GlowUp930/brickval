@@ -48,6 +48,37 @@ final class PaywallUITests: XCTestCase {
         XCTAssertTrue(app.buttons["paywall.restore"].isHittable)
     }
 
+    func testClosingApplesPaymentSheetOpensTheGift() {
+        let app = launch(["-showPaywallDemo", "-paywallCancelled"])
+        let buy = app.buttons["paywall.continue"]
+        XCTAssertTrue(buy.waitForExistence(timeout: 10))
+        buy.tap()
+
+        let open = app.buttons["gift.open"]
+        XCTAssertTrue(open.waitForExistence(timeout: 5), "The gift should appear after a cancelled payment")
+        XCTAssertTrue(app.buttons["gift.close"].isHittable)
+        capture("Gift")
+
+        open.tap()
+        let claim = app.buttons["gift.continue"]
+        XCTAssertTrue(claim.waitForExistence(timeout: 5))
+        XCTAssertEqual(claim.label, "Start 7-day free trial")
+        XCTAssertTrue(app.staticTexts["44% OFF"].exists)
+        XCTAssertTrue(app.staticTexts["44% less than paying monthly"].exists)
+        XCTAssertTrue(app.staticTexts["7 days free, then $39.99 a year. Cancel anytime."].exists)
+        XCTAssertTrue(app.buttons["gift.restore"].isHittable)
+        capture("Gift offer")
+
+        claim.tap()
+        XCTAssertTrue(claim.isHittable, "Backing out again should leave the offer open")
+
+        app.buttons["gift.close"].tap()
+        XCTAssertTrue(claim.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(buy.isHittable, "Closing the gift should return to the paywall")
+        buy.tap()
+        XCTAssertFalse(open.waitForExistence(timeout: 2), "The gift is shown once")
+    }
+
     func testRealPaywallOpensOverTheGateAndCloses() {
         let app = launch(["-showHardAccessDemo"])
         let close = app.buttons["paywall.close"]
@@ -90,6 +121,43 @@ final class PaywallUITests: XCTestCase {
         XCTAssertTrue(app.buttons["hardAccess.signIn"].exists)
         app.buttons["hardAccess.viewProOptions"].tap()
         XCTAssertTrue(close.waitForExistence(timeout: 5), "The offer should reopen without signing in")
+    }
+
+    /// A sign-in runs out by itself. That must not lock a paying member out or offer them Pro again.
+    func testAProMemberWhoseSignInRanOutKeepsTheAppAndIsAskedToSignIn() {
+        let app = launch([
+            "-showProMemberDemo", "-has_completed_onboarding", "YES",
+            "-brickvalue_last_sign_in_user", "user_demo", "-brickvalue_last_sign_in_expires", "1",
+        ])
+        let signIn = app.buttons["scanner.signInAgain"]
+        XCTAssertTrue(signIn.waitForExistence(timeout: 15), "Scanning should ask for a sign-in")
+        XCTAssertFalse(app.buttons["paywall.close"].exists)
+        XCTAssertFalse(app.buttons["hardAccess.viewProOptions"].exists)
+        capture("Sign in again")
+
+        app.tabBars.buttons["Collection"].tap()
+        XCTAssertTrue(app.buttons["Unlimited items, BrickValue Pro active"].waitForExistence(timeout: 5))
+
+        app.tabBars.buttons["Scan"].tap()
+        signIn.tap()
+        XCTAssertTrue(app.buttons["signIn.apple"].waitForExistence(timeout: 5))
+    }
+
+    /// Buying Pro is enough to use the app. An account is optional.
+    func testAProMemberWithoutAnAccountGoesStraightToTheApp() {
+        let app = launch(["-showProMemberDemo", "-has_completed_onboarding", "YES"])
+        XCTAssertTrue(app.tabBars.buttons["Collection"].waitForExistence(timeout: 15), "The app should open")
+        XCTAssertFalse(app.buttons["hardAccess.viewProOptions"].exists)
+        XCTAssertFalse(app.buttons["scanner.signInAgain"].exists)
+        capture("Pro without an account")
+
+        app.tabBars.buttons["Collection"].tap()
+        XCTAssertTrue(app.buttons["Unlimited items, BrickValue Pro active"].waitForExistence(timeout: 5))
+
+        app.tabBars.buttons["Profile"].tap()
+        let account = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Optional. Use Pro on your other devices.'")).firstMatch
+        XCTAssertTrue(account.waitForExistence(timeout: 5), "Signing in should be offered, not required")
+        capture("Profile without an account")
     }
 
     private func capture(_ name: String) {

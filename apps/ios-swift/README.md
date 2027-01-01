@@ -16,7 +16,7 @@ apps/ios-swift/
 │   └── Resources/        # Assets, Info.plist, launch screen
 ├── BrickValTests/        # Unit tests
 ├── project.yml           # XcodeGen source of truth
-└── design-qa.md          # Visual QA notes and references
+└── design-qa.md          # Design rules
 ```
 
 ## Commands
@@ -36,7 +36,7 @@ PostHog is configured during `BrickValApp` initialization with lifecycle and scr
 Run unit tests from this folder:
 
 ```bash
-xcodebuild -project BrickVal.xcodeproj -scheme BrickVal -destination 'platform=iOS Simulator,name=iPhone 16' test
+xcodebuild -project BrickVal.xcodeproj -scheme BrickVal -destination 'platform=iOS Simulator,name=iPhone 17e' test
 ```
 
 ## Repo Rules

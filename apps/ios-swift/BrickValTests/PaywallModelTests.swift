@@ -56,6 +56,81 @@ struct PaywallModelTests {
         #expect(harness.model.activity == nil)
     }
 
+    @Test func closingApplesSheetBringsTheGiftAndBuyingItBuysTheGiftPlan() async {
+        let harness = Harness()
+        harness.store.offer = .sampleWithGift
+        harness.store.purchaseResult = .cancelled
+        await harness.model.load()
+        #expect(harness.model.gift == nil)
+
+        await harness.model.purchase()
+        #expect(harness.model.gift == PaywallOffer.sampleWithGift.gift)
+        #expect(harness.closeReasons.isEmpty)
+
+        // Backing out of the gift's own payment leaves the gift open.
+        await harness.model.purchase()
+        #expect(harness.model.gift != nil)
+
+        harness.store.purchaseResult = .purchased
+        await harness.model.purchase()
+        #expect(harness.store.purchasedIDs == ["com.brickval.app.pro.yearly", "gift", "gift"])
+        #expect(harness.closeReasons == [.purchased])
+    }
+
+    @Test func theGiftAppearsOnlyOnce() async {
+        let harness = Harness()
+        harness.store.offer = .sampleWithGift
+        harness.store.purchaseResult = .cancelled
+        await harness.model.load()
+        await harness.model.purchase()
+
+        harness.model.closeGift()
+        #expect(harness.model.gift == nil)
+        #expect(harness.closeReasons.isEmpty, "Closing the gift returns to the paywall")
+
+        await harness.model.purchase()
+        #expect(harness.model.gift == nil)
+        #expect(harness.store.purchasedIDs.last == "com.brickval.app.pro.yearly")
+
+        let nextVisit = harness.makeModel()
+        await nextVisit.load()
+        await nextVisit.purchase()
+        #expect(nextVisit.gift == nil)
+    }
+
+    @Test func onlyClosingApplesSheetBringsTheGift() async {
+        let harness = Harness()
+        harness.store.offer = .sampleWithGift
+        await harness.model.load()
+        for result in [PurchaseResult.pending, .failed(URLError(.notConnectedToInternet))] {
+            harness.store.purchaseResult = result
+            await harness.model.purchase()
+            #expect(harness.model.gift == nil)
+        }
+        harness.model.close()
+        #expect(harness.model.gift == nil)
+    }
+
+    /// PostHog and RevenueCat must be able to tell gift purchases from the rest.
+    @Test func theGiftIsMeasuredAsAPaywallOfItsOwn() async {
+        let harness = Harness()
+        harness.store.offer = .sampleWithGift
+        harness.store.purchaseResult = .cancelled
+        await harness.model.load()
+        let paywall = harness.model.screen
+        #expect(paywall == .init(name: "collector_slab", viewID: harness.model.id))
+
+        await harness.model.purchase()
+        let gift = harness.model.screen
+        #expect(gift.name == "gift_brick_box")
+        #expect(gift.viewID != paywall.viewID)
+        #expect(harness.giftChanges == [gift])
+
+        harness.model.closeGift()
+        #expect(harness.model.screen == paywall)
+        #expect(harness.giftChanges == [gift, paywall])
+    }
+
     @Test func pendingAndFailedPurchasesExplainWhatHappened() async {
         let harness = Harness()
         await harness.model.load()
@@ -145,14 +220,22 @@ private final class Harness {
     let store = FakePaywallStore()
     var isPro = false
     private(set) var closeReasons: [PaywallModel.CloseReason] = []
-    private(set) lazy var model = PaywallModel(
-        placement: .onboardingHardAccess,
-        store: store,
-        showsOfferCode: true,
-        isPro: { [unowned self] in isPro },
-        onClose: { [unowned self] in closeReasons.append($0) },
-        onRedeem: {}
-    )
+    private(set) var giftChanges: [PaywallModel.Screen] = []
+    private let defaults = UserDefaults(suiteName: "PaywallModelTests.\(UUID().uuidString)")!
+    private(set) lazy var model = makeModel()
+
+    func makeModel() -> PaywallModel {
+        PaywallModel(
+            placement: .onboardingHardAccess,
+            store: store,
+            showsOfferCode: true,
+            defaults: defaults,
+            isPro: { [unowned self] in isPro },
+            onClose: { [unowned self] in closeReasons.append($0) },
+            onGiftChange: { [unowned self] in giftChanges.append(model.screen) },
+            onRedeem: {}
+        )
+    }
 }
 
 @MainActor
@@ -185,5 +268,15 @@ extension PaywallOffer {
     static let sample = PaywallOffer(
         yearly: PaywallPlan(id: "com.brickval.app.pro.yearly", period: .yearly, price: 49.99, localizedPrice: "$49.99", trial: .available(days: 7)),
         monthly: PaywallPlan(id: "com.brickval.app.pro.monthly", period: .monthly, price: 5.99, localizedPrice: "$5.99", trial: nil)
+    )
+
+    static let sampleWithGift = PaywallOffer(
+        yearly: sample.yearly,
+        monthly: sample.monthly,
+        gift: GiftOffer(
+            plan: PaywallPlan(id: "gift", period: .yearly, price: 39.99, localizedPrice: "$39.99", trial: .available(days: 7)),
+            twelveMonthsPrice: "$71.88",
+            savingsPercent: 44
+        )
     )
 }

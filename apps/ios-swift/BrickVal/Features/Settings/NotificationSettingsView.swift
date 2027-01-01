@@ -5,6 +5,7 @@ struct NotificationSettingsView: View {
     @Environment(NotificationCoordinator.self) private var notifications
     @Environment(MonetizationStore.self) private var monetization
     @Environment(EntitlementStore.self) private var entitlements
+    @Environment(\.appSDKCoordinator) private var coordinator
     @Environment(\.brickValAccent) private var accent
     @Environment(\.openURL) private var openURL
 
@@ -96,7 +97,8 @@ struct NotificationSettingsView: View {
                     )
                 }
 
-                if notifications.policy.accountAction {
+                // The server sends these, and it can only reach someone who is signed in.
+                if notifications.policy.accountAction, coordinator?.signedInUserID != nil {
                     NotificationToggleRow(
                         title: "Important account alerts",
                         subtitle: "Tell me when a subscription needs attention.",

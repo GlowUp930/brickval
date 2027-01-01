@@ -10,6 +10,8 @@ enum PostHogEvent {
     static let trialActivationPromptShown = "trial_activation_prompt_shown"
     static let trialActivationPromptTapped = "trial_activation_prompt_tapped"
     static let signInCompleted = "sign_in_completed"
+    static let signInSwapped = "sign_in_swapped"
+    static let signInSwapFailed = "sign_in_swap_failed"
     static let scanStarted = "scan_started"
     static let scanCompleted = "scan_completed"
     static let scanMatchConfirmed = "scan_match_confirmed"

@@ -6,6 +6,7 @@ import Testing
 struct PaywallOfferTests {
     private let yearlyID = "com.brickval.app.pro.yearly"
     private let monthlyID = "com.brickval.app.pro.monthly"
+    private let giftID = "gift"
 
     @Test func savingComesFromTheStorePricesOfEachCountry() {
         #expect(offer(yearly: "49.99", monthly: "5.99").savingsPercent == 30)
@@ -53,9 +54,27 @@ struct PaywallOfferTests {
         #expect(offer(yearly: "49.99", monthly: nil, intro: paid, status: [yearlyID: .eligible]).yearly?.trial == nil)
     }
 
+    @Test func theGiftIsMeasuredAgainstTwelveMonthlyPayments() throws {
+        let gift = try #require(offer(yearly: "49.99", monthly: "9.99", gift: "39.99", status: [giftID: .eligible]).gift)
+
+        #expect(gift.plan.id == giftID)
+        #expect(gift.plan.localizedPrice == "$39.99")
+        #expect(gift.plan.trial == .available(days: 7))
+        #expect(gift.twelveMonthsPrice == "$119.88")
+        #expect(gift.savingsPercent == 66)
+    }
+
+    @Test func aGiftThatSavesNothingIsNeverShown() {
+        #expect(offer(yearly: "49.99", monthly: "9.99").gift == nil)
+        #expect(offer(yearly: "49.99", monthly: "9.99", gift: "49.99").gift == nil)
+        #expect(offer(yearly: "49.99", monthly: "3.00", gift: "39.99").gift == nil)
+        #expect(offer(yearly: "49.99", monthly: nil, gift: "39.99").gift == nil)
+    }
+
     private func offer(
         yearly: String?,
         monthly: String?,
+        gift: String? = nil,
         intro: TestStoreProductDiscount? = nil,
         status: [String: IntroEligibilityStatus] = [:]
     ) -> PaywallOffer {
@@ -66,6 +85,7 @@ struct PaywallOfferTests {
         return PaywallOffer(
             yearly: yearly.map { product(yearlyID, price: $0, unit: .year, intro: intro ?? sevenDays) },
             monthly: monthly.map { product(monthlyID, price: $0, unit: .month, intro: nil) },
+            gift: gift.map { product(giftID, price: $0, unit: .year, intro: sevenDays) },
             trialStatus: status
         )
     }

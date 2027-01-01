@@ -27,7 +27,8 @@ struct BrickValAPIClient: Sendable {
     var partColors: @Sendable () async throws -> [PartColorOption]
     var submitFeedback: @Sendable (MinifigFeedback) async throws -> Void
     var submitProductFeedback: @Sendable (ProductFeedbackSubmission) async throws -> Void
-    var deleteAccount: @Sendable () async throws -> Void
+    /// Takes the code from Apple's sheet, so the server can cancel Apple's permission too.
+    var deleteAccount: @Sendable (_ appleCode: String?) async throws -> Void
     var registerNotificationDevice: @Sendable (BrickValNotificationDeviceRegistration) async throws -> Void
     var unregisterNotificationDevice: @Sendable (String) async throws -> Void
     var referralStatus: @Sendable () async throws -> ReferralStatus = {
@@ -40,13 +41,25 @@ struct BrickValAPIClient: Sendable {
     var completeReferralOnboarding: @Sendable () async throws -> ReferralOnboardingCompletionResponse = {
         throw APIError(endpoint: "referrals", statusCode: 0, serverMessage: "Referral service is unavailable.")
     }
+    var signIn: @Sendable (SignInProof) async throws -> SignInSession = { _ in
+        throw APIError(endpoint: "sign-in", statusCode: 0, code: "sign_in_unavailable", serverMessage: nil)
+    }
+    /// Trades Clerk's token for a sign-in of our own.
+    var swapClerkSignIn: @Sendable (String) async throws -> SignInSession = { _ in
+        throw APIError(endpoint: "sign-in swap", statusCode: 0, code: "sign_in_unavailable", serverMessage: nil)
+    }
+    /// Whether the server still knows this sign-in.
+    var isSignInValid: @Sendable (String) async throws -> Bool = { _ in true }
+    var signOut: @Sendable (String) async throws -> Void = { _ in }
+    /// Whether this sign-in's account is linked to an Apple account.
+    var usesApple: @Sendable (String) async throws -> Bool = { _ in false }
 }
 
 extension BrickValAPIClient {
     static func live(
         configuration: APIConfiguration = .live,
         session: URLSession = .shared,
-        authToken: @escaping @Sendable () async -> String? = { nil }
+        authorization: @escaping @Sendable () async throws -> String? = { nil }
     ) -> BrickValAPIClient {
         BrickValAPIClient(
             collectionHistory: { items in
@@ -57,7 +70,7 @@ extension BrickValAPIClient {
 #endif
                 struct Body: Encodable { let items: [CollectionHistoryRequestItem] }
                 var request = try await request(baseURL: configuration.baseURL, path: "/api/mobile/collection-history", method: "POST",
-                                                body: JSONEncoder().encode(Body(items: items)), contentType: "application/json", token: authToken())
+                                                body: JSONEncoder().encode(Body(items: items)), contentType: "application/json", authorization: authorization())
                 request.timeoutInterval = 120
                 let (data, response) = try await session.data(for: request)
                 return try decodeResponse(data: data, response: response, endpoint: "collection history")
@@ -72,7 +85,7 @@ extension BrickValAPIClient {
                     method: "POST",
                     body: form.data,
                     contentType: form.contentType,
-                    token: authToken()
+                    authorization: authorization()
                 )
                 let (data, response) = try await session.data(for: request)
                 let payload: MinifigScanPayload = try decodeResponse(
@@ -118,7 +131,7 @@ extension BrickValAPIClient {
                     method: "POST",
                     body: form.data,
                     contentType: form.contentType,
-                    token: authToken()
+                    authorization: authorization()
                 )
                 request.setValue(source.rawValue, forHTTPHeaderField: "X-BrickValue-Scan-Source")
                 let (data, response) = try await session.data(for: request)
@@ -145,7 +158,7 @@ extension BrickValAPIClient {
                     method: "POST",
                     body: form.data,
                     contentType: form.contentType,
-                    token: authToken()
+                    authorization: authorization()
                 )
                 request.setValue(source.rawValue, forHTTPHeaderField: "X-BrickValue-Scan-Source")
                 let (data, response) = try await session.data(for: request)
@@ -164,7 +177,7 @@ extension BrickValAPIClient {
                     method: "POST",
                     body: form.data,
                     contentType: form.contentType,
-                    token: authToken()
+                    authorization: authorization()
                 )
                 let (data, response) = try await session.data(for: request)
                 return try decodeResponse(data: data, response: response, endpoint: "bulk minifig region")
@@ -180,7 +193,7 @@ extension BrickValAPIClient {
                     method: "POST",
                     body: form.data,
                     contentType: form.contentType,
-                    token: authToken()
+                    authorization: authorization()
                 )
                 let (data, response) = try await session.data(for: request)
                 return try decodeResponse(data: data, response: response, endpoint: "bulk minifigure recovery")
@@ -196,7 +209,7 @@ extension BrickValAPIClient {
                     method: "POST",
                     body: form.data,
                     contentType: form.contentType,
-                    token: authToken()
+                    authorization: authorization()
                 )
                 let (data, response) = try await session.data(for: request)
                 return try decodeResponse(data: data, response: response, endpoint: "identify")
@@ -218,7 +231,7 @@ extension BrickValAPIClient {
                     method: "POST",
                     body: body,
                     contentType: "application/json",
-                    token: authToken()
+                    authorization: authorization()
                 )
                 let (data, response) = try await session.data(for: request)
                 try validate(response: response, data: data, endpoint: "lookup")
@@ -237,7 +250,7 @@ extension BrickValAPIClient {
                     baseURL: configuration.baseURL,
                     path: "/api/mobile/exchange-rates",
                     method: "GET",
-                    token: authToken()
+                    authorization: try? authorization()
                 )
                 let (data, response) = try await session.data(for: request)
                 return try decodeResponse(
@@ -258,7 +271,7 @@ extension BrickValAPIClient {
                     method: "POST",
                     body: body,
                     contentType: "application/json",
-                    token: authToken()
+                    authorization: authorization()
                 )
                 let (data, response) = try await session.data(for: request)
                 let payload: BulkMinifigLookupPayload = try decodeResponse(
@@ -276,7 +289,7 @@ extension BrickValAPIClient {
                     baseURL: configuration.baseURL,
                     path: "/api/mobile/monetization",
                     method: "GET",
-                    token: authToken()
+                    authorization: try? authorization()
                 )
                 let (data, response) = try await session.data(for: request)
                 return try decodeResponse(
@@ -290,7 +303,7 @@ extension BrickValAPIClient {
                     baseURL: configuration.baseURL,
                     path: "/api/mobile/subscription/sync",
                     method: "POST",
-                    token: authToken()
+                    authorization: authorization()
                 )
                 let (data, response) = try await session.data(for: request)
                 return try decodeResponse(
@@ -304,7 +317,7 @@ extension BrickValAPIClient {
                     baseURL: configuration.baseURL,
                     path: "/api/part-colors",
                     method: "GET",
-                    token: authToken()
+                    authorization: try? authorization()
                 )
                 let (data, response) = try await session.data(for: request)
                 let payload: PartColorsPayload = try decodeResponse(data: data, response: response, endpoint: "part colors")
@@ -332,7 +345,7 @@ extension BrickValAPIClient {
                     method: "POST",
                     body: form.data,
                     contentType: form.contentType,
-                    token: authToken()
+                    authorization: try? authorization()
                 )
                 let (data, response) = try await session.data(for: request)
                 try validate(response: response, data: data, endpoint: "minifig feedback")
@@ -345,17 +358,19 @@ extension BrickValAPIClient {
                     method: "POST",
                     body: body,
                     contentType: "application/json",
-                    token: authToken()
+                    authorization: try? authorization()
                 )
                 let (data, response) = try await session.data(for: request)
                 try validate(response: response, data: data, endpoint: "product feedback survey")
             },
-            deleteAccount: {
+            deleteAccount: { appleCode in
                 let request = try await request(
                     baseURL: configuration.baseURL,
                     path: "/api/delete-account",
                     method: "POST",
-                    token: authToken()
+                    body: JSONEncoder().encode(["appleCode": appleCode].compactMapValues(\.self)),
+                    contentType: "application/json",
+                    authorization: authorization()
                 )
                 let (data, response) = try await session.data(for: request)
                 try validate(response: response, data: data, endpoint: "delete account")
@@ -368,7 +383,7 @@ extension BrickValAPIClient {
                     method: "POST",
                     body: body,
                     contentType: "application/json",
-                    token: authToken()
+                    authorization: authorization()
                 )
                 let (data, response) = try await session.data(for: request)
                 try validate(response: response, data: data, endpoint: "notification device registration")
@@ -381,7 +396,7 @@ extension BrickValAPIClient {
                     method: "DELETE",
                     body: body,
                     contentType: "application/json",
-                    token: authToken()
+                    authorization: authorization()
                 )
                 let (data, response) = try await session.data(for: request)
                 try validate(response: response, data: data, endpoint: "notification device removal")
@@ -391,7 +406,7 @@ extension BrickValAPIClient {
                     baseURL: configuration.baseURL,
                     path: "/api/mobile/referrals",
                     method: "GET",
-                    token: authToken()
+                    authorization: authorization()
                 )
                 let (data, response) = try await session.data(for: request)
                 return try decodeResponse(data: data, response: response, endpoint: "referral status")
@@ -406,7 +421,7 @@ extension BrickValAPIClient {
                     method: "POST",
                     body: body,
                     contentType: "application/json",
-                    token: authToken()
+                    authorization: authorization()
                 )
                 let (data, response) = try await session.data(for: request)
                 let payload: LegacyBulkCreditResponse = try decodeResponse(
@@ -426,7 +441,7 @@ extension BrickValAPIClient {
                     method: "POST",
                     body: body,
                     contentType: "application/json",
-                    token: authToken()
+                    authorization: authorization()
                 )
                 let (data, response) = try await session.data(for: request)
                 return try decodeResponse(data: data, response: response, endpoint: "referral code")
@@ -441,13 +456,68 @@ extension BrickValAPIClient {
                     method: "POST",
                     body: body,
                     contentType: "application/json",
-                    token: authToken()
+                    authorization: authorization()
                 )
                 let (data, response) = try await session.data(for: request)
                 return try decodeResponse(data: data, response: response, endpoint: "referral onboarding")
+            },
+            signIn: { proof in
+                let body = switch proof {
+                case .apple(let idToken): SocialSignInRequest(provider: "apple", idToken: .init(token: idToken))
+                case .google(let idToken): SocialSignInRequest(provider: "google", idToken: .init(token: idToken))
+                }
+                let request = try signInRequest(baseURL: configuration.baseURL, path: "/api/auth/sign-in/social", body: body)
+                let (data, response) = try await session.data(for: request)
+                let reply: SignInResponse = try decodeResponse(data: data, response: response, endpoint: "sign-in")
+                return reply.session
+            },
+            swapClerkSignIn: { token in
+                let request = try signInRequest(baseURL: configuration.baseURL, path: "/api/auth/swap", token: token)
+                let (data, response) = try await session.data(for: request)
+                let reply: SignInResponse = try decodeResponse(data: data, response: response, endpoint: "sign-in swap")
+                return reply.session
+            },
+            isSignInValid: { token in
+                let request = try signInRequest(baseURL: configuration.baseURL, path: "/api/auth/get-session", method: "GET", token: token)
+                let (data, response) = try await session.data(for: request)
+                let reply: SessionResponse? = try decodeResponse(data: data, response: response, endpoint: "sign-in check")
+                return reply != nil
+            },
+            signOut: { token in
+                let request = try signInRequest(baseURL: configuration.baseURL, path: "/api/auth/sign-out", token: token)
+                let (data, response) = try await session.data(for: request)
+                try validate(response: response, data: data, endpoint: "sign-out")
+            },
+            usesApple: { token in
+                let request = try signInRequest(baseURL: configuration.baseURL, path: "/api/auth/list-accounts", method: "GET", token: token)
+                let (data, response) = try await session.data(for: request)
+                let accounts: [LinkedAccount] = try decodeResponse(data: data, response: response, endpoint: "linked accounts")
+                return accounts.contains { $0.providerId == "apple" }
             }
         )
     }
+}
+
+private struct SocialSignInRequest: Encodable {
+    struct IDToken: Encodable { let token: String }
+    let provider: String
+    let idToken: IDToken
+}
+
+private struct SignInResponse: Decodable {
+    struct User: Decodable { let id, email: String }
+    let token: String
+    let user: User
+    var session: SignInSession { SignInSession(token: token, userID: user.id, email: user.email) }
+}
+
+private struct SessionResponse: Decodable {
+    struct User: Decodable { let id: String }
+    let user: User
+}
+
+private struct LinkedAccount: Decodable {
+    let providerId: String
 }
 
 private struct ReferralClaimRequest: Encodable, Sendable {
@@ -480,7 +550,7 @@ private func request(
     method: String,
     body: Data? = nil,
     contentType: String? = nil,
-    token: String? = nil
+    authorization: String? = nil
 ) throws -> URLRequest {
     guard let url = URL(string: path, relativeTo: baseURL) else {
         throw APIError(endpoint: path, statusCode: 0, serverMessage: "The server address is invalid.")
@@ -497,7 +567,27 @@ private func request(
     }
     request.setValue("ios", forHTTPHeaderField: "X-BrickValue-Platform")
     if let contentType { request.setValue(contentType, forHTTPHeaderField: "Content-Type") }
-    if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+    if let authorization { request.setValue(authorization, forHTTPHeaderField: "Authorization") }
+    return request
+}
+
+/// Better Auth also answers with a cookie. Kept, it would outlive signing out.
+private func signInRequest(
+    baseURL: URL,
+    path: String,
+    method: String = "POST",
+    body: some Encodable = [String: String](),
+    token: String? = nil
+) throws -> URLRequest {
+    var request = try request(
+        baseURL: baseURL,
+        path: path,
+        method: method,
+        body: method == "GET" ? nil : JSONEncoder().encode(body),
+        contentType: "application/json",
+        authorization: token.map { "Bearer \($0)" }
+    )
+    request.httpShouldHandleCookies = false
     return request
 }
 
@@ -529,7 +619,7 @@ private func validate(
         throw APIError(
             endpoint: endpoint,
             statusCode: http.statusCode,
-            code: payload?.error,
+            code: payload?.error ?? payload?.code,
             serverMessage: payload?.message ?? payload?.error,
             feature: payload?.feature,
             usage: payload?.usage
@@ -544,6 +634,8 @@ private func append<T>(_ value: T?, name: String, to form: inout MultipartFormDa
 private struct ServerErrorPayload: Decodable {
     let message: String?
     let error: String?
+    /// Better Auth's name for `error`.
+    let code: String?
     let feature: ProFeature?
     let usage: UsageSnapshot?
 }

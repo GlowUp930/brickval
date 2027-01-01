@@ -32,12 +32,11 @@ struct AppRootView: View {
                         )
                     } else if preferences.hasCompletedOnboarding && !preferences.isReplayingOnboarding {
                         if loadedCollection != ObjectIdentifier(collectionStore) ||
-                            collectionStore.ownerKey != (coordinator?.clerk?.user?.id).map(CollectionRepository.key) {
+                            collectionStore.ownerKey != (coordinator?.accountID).map(CollectionRepository.key) {
                             HardAccessStatusView()
                         } else if monetization.accessCohort == .hardTrial && entitlements.isLoading && !entitlements.isPro {
                             HardAccessStatusView()
-                        } else if monetization.requiresProForApp(isPro: entitlements.isPro) ||
-                                    (monetization.policy.requiresSubscription && coordinator?.clerk != nil && coordinator?.clerk?.user == nil) {
+                        } else if monetization.requiresProForApp(isPro: entitlements.isPro) {
                             HardScanAccessView(onShowOnboarding: {
                                 preferences.shouldReturnToOnboardingAccount = false
                                 preferences.isReplayingOnboarding = true
@@ -84,14 +83,14 @@ struct AppRootView: View {
             guard !Task.isCancelled else { return }
             coordinator?.purchaseRestrictionGuide = PurchaseRestrictionGuideContext(placement: nil)
         }
-        .task(id: "\(scenePhase)-\(coordinator?.clerk?.user?.id ?? "signed-out")-\(preferences.referralOnboardingCompletionPending)") {
+        .task(id: "\(scenePhase)-\(coordinator?.signedInUserID ?? "signed-out")-\(preferences.referralOnboardingCompletionPending)") {
             guard !monetization.policy.requiresSubscription, scenePhase == .active,
                   preferences.referralOnboardingCompletionPending,
-                  coordinator?.clerk?.user != nil
+                  coordinator?.signedInUserID != nil
             else { return }
             guard preferences.referralCompletionUserID == nil ||
-                    preferences.referralCompletionUserID == coordinator?.clerk?.user?.id else { return }
-            preferences.referralCompletionUserID = coordinator?.clerk?.user?.id
+                    preferences.referralCompletionUserID == coordinator?.signedInUserID else { return }
+            preferences.referralCompletionUserID = coordinator?.signedInUserID
             do {
                 let response = try await api.completeReferralOnboarding()
                 preferences.referralOnboardingCompletionPending = false
@@ -128,7 +127,9 @@ struct AppRootView: View {
                 .accessibilityHidden(true)
             Text("Use the collection on this device?")
                 .font(.title2.bold())
-            Text("Only import it if it belongs to you. Starting empty leaves it available for another account.")
+            Text(collectionStore.items.isEmpty
+                 ? "Only import it if it belongs to you. Starting empty leaves it available for another account."
+                 : "You saved items while signed out. Using them adds them to your collection, and nothing is replaced.")
                 .foregroundStyle(.secondary)
             if let error = collectionStore.errorMessage {
                 Text(error).foregroundStyle(.red)
@@ -137,7 +138,7 @@ struct AppRootView: View {
                 Task { await collectionStore.chooseOwnership(importExisting: true) }
             }
             .buttonStyle(.borderedProminent)
-            Button("Start empty") {
+            Button(collectionStore.items.isEmpty ? "Start empty" : "Not now") {
                 Task { await collectionStore.chooseOwnership(importExisting: false) }
             }
             .buttonStyle(.bordered)
@@ -165,8 +166,7 @@ struct AppRootView: View {
     private func prepare() async {
         if !isReady { await migrate() }
         guard !Task.isCancelled else { return }
-        let signedOut = coordinator?.clerk != nil && collectionStore.ownerKey == nil
-        await collectionStore.loadIfNeeded(cleanupOnly: signedOut && monetization.policy.requiresSubscription)
+        await collectionStore.loadIfNeeded()
         guard !Task.isCancelled else { return }
         loadedCollection = ObjectIdentifier(collectionStore)
         isReady = true

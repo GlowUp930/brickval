@@ -37,7 +37,7 @@ struct PaywallView: View {
             ScrollView {
                 VStack(spacing: 0) {
                     topBar
-                        .padding(.leading, windowControlsWidth(proxy))
+                        .padding(.leading, proxy.windowControlsWidth)
                         .zIndex(1)
                     PaywallSlabStage()
                         .frame(minHeight: 236, maxHeight: .infinity)
@@ -64,17 +64,12 @@ struct PaywallView: View {
         .alert(model.notice ?? "", isPresented: noticeBinding) {
             Button("OK", role: .cancel) {}
         }
+        .fullScreenCover(item: Binding(get: { model.gift }, set: { _ in })) { GiftView(model: model, gift: $0) }
     }
 
-    /// iPadOS draws its window buttons over the top left corner of an iPhone app,
-    /// which hid Close. The shared modifier has no effect inside a scroll view.
-    private func windowControlsWidth(_ proxy: GeometryProxy) -> CGFloat {
-        guard #available(iOS 26.0, *) else { return 0 }
-        return proxy.containerCornerInsets.topLeading.width
-    }
-
+    /// The gift covers the paywall and shows its own notices.
     private var noticeBinding: Binding<Bool> {
-        Binding(get: { model.notice != nil }, set: { if !$0 { model.notice = nil } })
+        Binding(get: { model.notice != nil && model.gift == nil }, set: { if !$0 { model.notice = nil } })
     }
 
     private var topBar: some View {
@@ -134,7 +129,7 @@ struct PaywallView: View {
                 .padding(.top, 12)
 
             if let plan = model.selectedPlan {
-                terms(plan)
+                plan.terms
                     .font(.system(size: smallSize, weight: .semibold))
                     .foregroundStyle(PaywallStyle.text)
                     .fixedSize(horizontal: false, vertical: true)
@@ -295,19 +290,7 @@ struct PaywallView: View {
     }
 
     private var callToActionTitle: Text {
-        guard let plan = model.selectedPlan else { return Text("Try again") }
-        if case .available(let days) = plan.trial { return Text("Start \(days)-day free trial") }
-        return plan.period == .yearly
-            ? Text("Subscribe for \(plan.localizedPrice) a year")
-            : Text("Subscribe for \(plan.localizedPrice) a month")
-    }
-
-    /// When the money moves, right under the button that moves it.
-    private func terms(_ plan: PaywallPlan) -> Text {
-        if case .available(let days) = plan.trial {
-            return Text("\(days) days free, then \(plan.localizedPrice) a year. Cancel anytime.")
-        }
-        return Text("Billed today. Cancel anytime.")
+        model.selectedPlan?.actionTitle ?? Text("Try again")
     }
 
     private var links: some View {
@@ -337,6 +320,32 @@ struct PaywallView: View {
 
     /// Tight letter spacing breaks joined scripts such as Arabic and Hindi.
     private var isLatin: Bool { locale.language.script == .latin }
+}
+
+extension GeometryProxy {
+    /// iPadOS draws its window buttons over the top left corner of an iPhone app,
+    /// which hid Close. The shared modifier has no effect inside a scroll view.
+    var windowControlsWidth: CGFloat {
+        guard #available(iOS 26.0, *) else { return 0 }
+        return containerCornerInsets.topLeading.width
+    }
+}
+
+extension PaywallPlan {
+    var actionTitle: Text {
+        if case .available(let days) = trial { return Text("Start \(days)-day free trial") }
+        return period == .yearly
+            ? Text("Subscribe for \(localizedPrice) a year")
+            : Text("Subscribe for \(localizedPrice) a month")
+    }
+
+    /// When the money moves, right under the button that moves it.
+    var terms: Text {
+        if case .available(let days) = trial {
+            return Text("\(days) days free, then \(localizedPrice) a year. Cancel anytime.")
+        }
+        return Text("Billed today. Cancel anytime.")
+    }
 }
 
 struct PaywallButtonStyle: ButtonStyle {
@@ -402,15 +411,18 @@ struct PaywallBackdrop: View {
 
 #if DEBUG
 /// Opens the paywall with sample prices so every state can be checked without
-/// the App Store: `-showPaywallDemo`, plus `-paywallTrialUsed`, `-paywallLoading`
-/// or `-paywallError`.
+/// the App Store: `-showPaywallDemo`, plus `-paywallTrialUsed`, `-paywallLoading`,
+/// `-paywallError`, or `-paywallCancelled` to see the gift after tapping the button.
 struct PaywallDemoView: View {
     @State private var model = PaywallModel(
         placement: .onboardingHardAccess,
         store: PaywallDemoStore(),
         showsOfferCode: true,
+        // Fresh each time, so the gift can be seen again.
+        defaults: UserDefaults(suiteName: UUID().uuidString)!,
         isPro: { false },
         onClose: { _ in },
+        onGiftChange: {},
         onRedeem: {}
     )
 
@@ -423,16 +435,21 @@ private final class PaywallDemoStore: PaywallStore {
     func paywallOffer() async throws -> PaywallOffer {
         if arguments.contains("-paywallLoading") { try await Task.sleep(for: .seconds(3_600)) }
         if arguments.contains("-paywallError") { throw URLError(.notConnectedToInternet) }
+        let trial: PaywallTrial = arguments.contains("-paywallTrialUsed") ? .used(days: 7) : .available(days: 7)
         return PaywallOffer(
-            yearly: PaywallPlan(
-                id: "yearly", period: .yearly, price: 49.99, localizedPrice: "$49.99",
-                trial: arguments.contains("-paywallTrialUsed") ? .used(days: 7) : .available(days: 7)
-            ),
-            monthly: PaywallPlan(id: "monthly", period: .monthly, price: 5.99, localizedPrice: "$5.99", trial: nil)
+            yearly: PaywallPlan(id: "yearly", period: .yearly, price: 49.99, localizedPrice: "$49.99", trial: trial),
+            monthly: PaywallPlan(id: "monthly", period: .monthly, price: 5.99, localizedPrice: "$5.99", trial: nil),
+            gift: GiftOffer(
+                plan: PaywallPlan(id: "gift", period: .yearly, price: 39.99, localizedPrice: "$39.99", trial: trial),
+                twelveMonthsPrice: "$71.88",
+                savingsPercent: 44
+            )
         )
     }
 
-    func purchase(productID: String) async -> PurchaseResult { .pending }
+    func purchase(productID: String) async -> PurchaseResult {
+        arguments.contains("-paywallCancelled") ? .cancelled : .pending
+    }
 
     func restorePurchases() async -> RestorationResult { .restored }
 }

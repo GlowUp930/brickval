@@ -24,15 +24,14 @@ final class ScannerProcessingLayoutUITests: XCTestCase {
         }
         for _ in 0..<3 where !signIn.isHittable { app.swipeUp() }
         signIn.tap()
-        let identifier = app.descendants(matching: .any)
-            .matching(identifier: "clerk.auth.start.identifier").firstMatch
-        guard identifier.waitForExistence(timeout: 15) else {
-            XCTFail("Expected Clerk sign-in form")
+        guard app.buttons["signIn.apple"].waitForExistence(timeout: 15) else {
+            XCTFail("Expected BrickValue's sign-in screen")
             return
         }
-        identifier.tap()
-        app.typeText("diagnostic@example.invalid")
-        XCTAssertTrue(app.buttons["clerk.auth.start.continue"].isEnabled)
+        XCTAssertTrue(app.buttons["signIn.google"].isHittable)
+        app.buttons["signIn.close"].tap()
+        XCTAssertTrue(app.buttons["signIn.close"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(signIn.isHittable)
     }
 
     func testPhotoGuideShowsSeamlessExamplesAndCanDismiss() {

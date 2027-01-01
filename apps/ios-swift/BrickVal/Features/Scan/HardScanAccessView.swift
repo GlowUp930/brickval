@@ -81,7 +81,7 @@ struct HardScanAccessView: View {
         .sheet(isPresented: $showAccount) {
             NavigationStack { AccountView() }
         }
-        .onChange(of: coordinator?.clerk?.user?.id) { _, userID in
+        .onChange(of: coordinator?.signedInUserID) { _, userID in
             if userID != nil { showAccount = false }
         }
         .alert("Upgrade unavailable", isPresented: paywallErrorBinding) {
@@ -114,7 +114,7 @@ struct HardScanAccessView: View {
         VStack(spacing: isCompact ? BrickValStyle.Primitive.space12 : BrickValStyle.Primitive.space16) {
             PaywallSlabStage()
                 .frame(height: isCompact ? 280 : 360)
-            Text(entitlements.isPro ? "BrickValue Pro is active" : "Know the rare one, without guessing")
+            Text("Know the rare one, without guessing")
                 .font(.system(isCompact ? .title : .largeTitle, weight: .heavy))
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -203,7 +203,7 @@ struct HardScanAccessView: View {
                 .tint(.white)
             }
 
-            if coordinator?.clerk?.user != nil {
+            if coordinator?.signedInUserID != nil {
                 Button("Manage Account") { presentAccount() }
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .accessibilityIdentifier("hardAccess.existingFree.manageAccount")
@@ -216,7 +216,7 @@ struct HardScanAccessView: View {
 
     private func presentAccount() {
         coordinator?.hangDiagnostics.request(
-            .account, from: .accessGate, includesAuthentication: coordinator?.clerk?.user == nil
+            .account, from: .accessGate, includesAuthentication: coordinator?.signedInUserID == nil
         )
         showAccount = true
     }
@@ -228,10 +228,8 @@ struct HardScanAccessView: View {
 
     private var actions: some View {
         VStack(spacing: 0) {
-            Button {
-                if entitlements.isPro { presentAccount() } else { presentPaywall(source: "scanner_gate") }
-            } label: {
-                Text(entitlements.isPro ? "Sign in to continue" : "View Pro options")
+            Button { presentPaywall(source: "scanner_gate") } label: {
+                Text("View Pro options")
                     .font(.headline.weight(.heavy))
                     .foregroundStyle(PaywallStyle.ink)
                     .frame(maxWidth: .infinity, minHeight: 58)
@@ -240,10 +238,10 @@ struct HardScanAccessView: View {
             .accessibilityIdentifier("hardAccess.viewProOptions")
             .padding(.bottom, BrickValStyle.Primitive.space8)
 
-            if coordinator?.clerk?.user != nil {
+            if coordinator?.signedInUserID != nil {
                 Button("Manage Account") { presentAccount() }
                     .frame(maxWidth: .infinity, minHeight: 44)
-            } else if !entitlements.isPro {
+            } else {
                 Button { presentAccount() } label: {
                     ViewThatFits {
                         HStack(spacing: 4) { signInWords }
@@ -344,13 +342,9 @@ struct PurchaseRestoreButton: View {
                     do {
                         guard let coordinator else { throw PurchasingError.storeKitProductMissing }
                         let restored = try await coordinator.restorePurchases()
-                        if restored {
-                            restoreMessage = coordinator.clerk?.user == nil
-                                ? BrickValLocalization.localized("Pro restored. Sign in to continue.")
-                                : BrickValLocalization.localized("Purchases restored.")
-                        } else {
-                            restoreMessage = BrickValLocalization.localized("No active subscription found.")
-                        }
+                        restoreMessage = restored
+                            ? BrickValLocalization.localized("Purchases restored.")
+                            : BrickValLocalization.localized("No active subscription found.")
                     } catch is CancellationError {
                         return
                     } catch {

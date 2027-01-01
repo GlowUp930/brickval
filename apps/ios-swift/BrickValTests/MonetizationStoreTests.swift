@@ -531,7 +531,7 @@ private extension BrickValAPIClient {
         partColors: { throw MonetizationStoreTestError.unusedEndpoint },
         submitFeedback: { _ in throw MonetizationStoreTestError.unusedEndpoint },
         submitProductFeedback: { _ in throw MonetizationStoreTestError.unusedEndpoint },
-        deleteAccount: { throw MonetizationStoreTestError.unusedEndpoint },
+        deleteAccount: { _ in throw MonetizationStoreTestError.unusedEndpoint },
         registerNotificationDevice: { _ in throw MonetizationStoreTestError.unusedEndpoint },
         unregisterNotificationDevice: { _ in throw MonetizationStoreTestError.unusedEndpoint }
     )

@@ -49,9 +49,17 @@ final class PaywallModel {
         }
     }
 
-    /// Names this design in PostHog and RevenueCat. Change it whenever the design
+    /// A design as PostHog and RevenueCat know it.
+    struct Screen: Equatable {
+        let name: String
+        let viewID: String
+    }
+
+    /// Names each design in PostHog and RevenueCat. Change it whenever the design
     /// changes, or the old and new results are counted together.
     nonisolated static let analyticsName = "collector_slab"
+    nonisolated static let giftAnalyticsName = "gift_brick_box"
+    private static let giftShownKey = "brickvalue_gift_offer_shown"
 
     nonisolated let id = UUID().uuidString
     let placement: ProPlacement
@@ -59,31 +67,44 @@ final class PaywallModel {
     private(set) var phase: Phase = .loading
     private(set) var selectedPlan: PaywallPlan?
     private(set) var activity: Activity?
+    /// On screen over the paywall. Appears once, after someone closes Apple's payment sheet.
+    private(set) var gift: GiftOffer?
     /// Shown as an alert. Cancelling Apple's sheet stays silent.
     var notice: String?
 
     @ObservationIgnored private let store: any PaywallStore
+    @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let proStatus: @MainActor () -> Bool
     @ObservationIgnored private let onClose: @MainActor (CloseReason) -> Void
+    @ObservationIgnored private let onGiftChange: @MainActor () -> Void
     @ObservationIgnored private let onRedeem: @MainActor () -> Void
 
     init(
         placement: ProPlacement,
         store: any PaywallStore,
         showsOfferCode: Bool,
+        defaults: UserDefaults = .standard,
         isPro: @escaping @MainActor () -> Bool,
         onClose: @escaping @MainActor (CloseReason) -> Void,
+        onGiftChange: @escaping @MainActor () -> Void,
         onRedeem: @escaping @MainActor () -> Void
     ) {
         self.placement = placement
         self.showsOfferCode = showsOfferCode
         self.store = store
+        self.defaults = defaults
         proStatus = isPro
         self.onClose = onClose
+        self.onGiftChange = onGiftChange
         self.onRedeem = onRedeem
     }
 
     var isPro: Bool { proStatus() }
+
+    var giftScreen: Screen { Screen(name: Self.giftAnalyticsName, viewID: "\(id)-gift") }
+
+    /// What is on show. Purchases started from it carry its name.
+    var screen: Screen { gift == nil ? Screen(name: Self.analyticsName, viewID: id) : giftScreen }
 
     func load() async {
         phase = .loading
@@ -103,15 +124,27 @@ final class PaywallModel {
     }
 
     func purchase() async {
-        guard activity == nil, let selectedPlan else { return }
+        guard activity == nil, let plan = gift?.plan ?? selectedPlan else { return }
         activity = .purchasing
         defer { activity = nil }
-        switch await store.purchase(productID: selectedPlan.id) {
+        switch await store.purchase(productID: plan.id) {
         case .purchased: onClose(.purchased)
-        case .cancelled: break
+        case .cancelled: openGift()
         case .pending: notice = BrickValLocalization.localized("Your purchase is pending approval.")
         case .failed(let error): notice = error.localizedDescription
         }
+    }
+
+    private func openGift() {
+        guard case .ready(let offer) = phase, let offered = offer.gift, !defaults.bool(forKey: Self.giftShownKey) else { return }
+        defaults.set(true, forKey: Self.giftShownKey)
+        gift = offered
+        onGiftChange()
+    }
+
+    func closeGift() {
+        gift = nil
+        onGiftChange()
     }
 
     func restore() async {

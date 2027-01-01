@@ -19,7 +19,7 @@ struct ReferralView: View {
     @State private var hasCapturedOpen = false
 
     private var userID: String? {
-        coordinator?.clerk?.user?.id
+        coordinator?.signedInUserID
     }
 
     private var isSignedOut: Bool {
@@ -469,7 +469,7 @@ struct ReferralView: View {
             )
             return completion.rewardGranted
         } catch {
-            preferences.referralCompletionUserID = coordinator?.clerk?.user?.id
+            preferences.referralCompletionUserID = coordinator?.signedInUserID
             preferences.referralOnboardingCompletionPending = true
             message = BrickValLocalization.localized("Invite accepted. We'll finish counting it when you're back online.")
             return false

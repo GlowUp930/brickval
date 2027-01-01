@@ -368,7 +368,7 @@ struct ScannerView: View {
             store.configureAnalytics(coordinator?.analytics)
             store.onReminderScanAttempt = { notifications.recordScanAttempt() }
             store.onReminderRecognitionFailure = { notifications.recordRecognitionFailure() }
-            monetization.configure(signedIn: coordinator?.clerk?.user != nil)
+            monetization.configure(signedIn: coordinator?.signedInUserID != nil)
         }
         .onChange(of: entitlements.isPro) { _, isPro in
             store.updateProStatus(isPro)
@@ -511,7 +511,13 @@ struct ScannerView: View {
 
     var body: some View {
         @Bindable var store = store
-        activeScanner
+        Group {
+            if asksForSignIn {
+                SignInAgainView()
+            } else {
+                activeScanner
+            }
+        }
         .sheet(item: $store.presentedSheet) { sheet in
             scannerSheet(sheet)
         }
@@ -655,6 +661,14 @@ struct ScannerView: View {
         scanOperation = Task { @MainActor in
             await operation()
         }
+    }
+
+    /// Waits until a finished or running scan is closed, so its photo and results are never lost.
+    private var asksForSignIn: Bool {
+        coordinator?.needsSignInAgain == true &&
+            store.presentedSheet == nil &&
+            store.presentedBulkResults == nil &&
+            ![.capturing, .identifying].contains(store.phase)
     }
 
     private var isFailedScanPhase: Bool {

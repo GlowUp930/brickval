@@ -38,6 +38,29 @@ final class AppSDKCoordinator: SuperwallDelegate {
         return nil
     }
 
+    /// Who is signed in now, on BrickValue's own screen or with Clerk.
+    var signedInUserID: String? { signInStore.session?.userID ?? clerkSignIn?.userID() }
+
+    /// The email of someone who signed in on BrickValue's own screen.
+    var signedInEmail: String? { signInStore.session?.email }
+
+    /// BrickValue's own sign-in screen needs this. Without it the app shows Clerk's form.
+    let googleClientID: String?
+
+    /// Whose Pro and collection this is. A sign-in that ran out still counts; signing out doesn't.
+    var accountID: String? { signedInUserID ?? signInMemory.expiredUserID }
+
+    /// The server needs a current sign-in, or the purchase on this iPhone, to scan and refresh prices.
+    var needsSignInAgain: Bool { signedInUserID == nil && accountID != nil && hasPurchase == false }
+
+    /// Known only once a sign-in has run out.
+    private var hasPurchase: Bool?
+    @ObservationIgnored private let signedPurchase: @Sendable () async -> String?
+    @ObservationIgnored private let signInMemory: SignInMemory
+    @ObservationIgnored private let signInStore: SignInStore
+    @ObservationIgnored private let clerkSignIn: ClerkSignIn?
+    /// The account RevenueCat still knows after a swap to the one it was joined to.
+    @ObservationIgnored private var joinedUserID: String?
     @ObservationIgnored private var purchaseController: RevenueCatPurchaseController?
     @ObservationIgnored private var offerCodeClient: (any OfferCodeRedemptionClient)?
     @ObservationIgnored private let entitlementStore: EntitlementStore
@@ -60,7 +83,13 @@ final class AppSDKCoordinator: SuperwallDelegate {
         },
         paywallStore: (any PaywallStore)? = nil,
         paywallPresenter: (any PaywallPresenting)? = nil,
-        offerCodesEnabled: @escaping @MainActor () -> Bool = { true }
+        offerCodesEnabled: @escaping @MainActor () -> Bool = { true },
+        signInMemory: SignInMemory = SignInMemory(),
+        signInStore: SignInStore = SignInStore(),
+        signedPurchase: @escaping @Sendable () async -> String? = { await RequestAuthorization.signedPurchase() },
+        clerkSignIn: ClerkSignIn? = nil,
+        googleClientID: String? = AppSDKCoordinator.configurationValue("GoogleIOSClientID"),
+        urlSession: URLSession = .shared
     ) {
         self.entitlementStore = entitlementStore
         self.notificationCoordinator = notificationCoordinator
@@ -69,27 +98,38 @@ final class AppSDKCoordinator: SuperwallDelegate {
         self.paywallStore = paywallStore
         self.paywallPresenter = paywallPresenter ?? PaywallPresenter()
         self.offerCodesEnabled = offerCodesEnabled
+        self.signInMemory = signInMemory
+        self.signInStore = signInStore
+        self.signedPurchase = signedPurchase
+        self.googleClientID = googleClientID
         analytics = PostHogAnalytics(apiKey: Self.configurationValue("PostHogAPIKey"))
         entitlementStore.onProActivation = { [analytics] source, isTrial in
             var properties: [String: Any] = ["activation_source": source]
             properties["is_trial"] = isTrial
             analytics.capture(PostHogEvent.proAccessActivated, properties: properties)
         }
-        let clerkKey = Self.configurationValue("ClerkPublishableKey")
-        if let clerkKey {
+        if let clerkKey = Self.configurationValue("ClerkPublishableKey") {
             Clerk.configure(publishableKey: clerkKey)
             clerk = Clerk.shared
-            apiClient = BrickValAPIClient.live(authToken: {
-                try? await Clerk.shared.auth.getToken()
-            })
         } else {
 #if DEBUG
             clerk = .mockSignedOut
 #else
             clerk = nil
 #endif
-            apiClient = .live()
         }
+        let clerkSignIn = clerkSignIn ?? clerk.map(ClerkSignIn.init)
+        self.clerkSignIn = clerkSignIn
+        apiClient = .live(session: urlSession, authorization: {
+            try await RequestAuthorization.header(
+                token: {
+                    if let session = await signInStore.session { return session.token }
+                    return try? await clerkSignIn?.token()
+                },
+                purchase: signedPurchase,
+                signInRanOut: { await signInMemory.expiredUserID != nil }
+            )
+        })
 
 #if !DEBUG
         if let dsn = Self.configurationValue("SentryDSN") {
@@ -252,6 +292,7 @@ final class AppSDKCoordinator: SuperwallDelegate {
                     if reason == .manualClose { manualDismissal?() }
                 }
             },
+            onGiftChange: { [weak self] in self?.recordGiftChange() },
             onRedeem: { [weak self] in
                 self?.handleCustomPaywallAction(withName: Self.showPromoRedeemAction)
             }
@@ -262,14 +303,41 @@ final class AppSDKCoordinator: SuperwallDelegate {
         }
         paywall = model
         purchaseController?.setPurchasePlacement(placement.rawValue)
-        purchaseController?.setPaywall(name: PaywallModel.analyticsName, viewID: model.id)
+        recordPresented(model)
+    }
+
+    /// The gift counts as a paywall of its own, so its purchases can be told apart.
+    private func recordGiftChange() {
+        guard let model = paywall else { return }
+        if model.gift != nil {
+            recordPresented(model)
+        } else {
+            recordDismissed(model.giftScreen, placement: model.placement, reason: .manualClose)
+            purchaseController?.setPaywall(name: model.screen.name, viewID: model.screen.viewID)
+        }
+    }
+
+    private func recordPresented(_ model: PaywallModel) {
+        purchaseController?.setPaywall(name: model.screen.name, viewID: model.screen.viewID)
         analytics.capture(
             PostHogEvent.paywallPresented,
             properties: [
+                "placement": model.placement.rawValue,
+                "source_placement": model.placement.rawValue,
+                "paywall_view_id": model.screen.viewID,
+                "paywall": model.screen.name,
+            ]
+        )
+    }
+
+    private func recordDismissed(_ screen: PaywallModel.Screen, placement: ProPlacement, reason: PaywallModel.CloseReason) {
+        analytics.capture(
+            PostHogEvent.paywallDismissed,
+            properties: [
                 "placement": placement.rawValue,
-                "source_placement": placement.rawValue,
-                "paywall_view_id": model.id,
-                "paywall": PaywallModel.analyticsName,
+                "close_reason": reason.rawValue,
+                "paywall_view_id": screen.viewID,
+                "paywall": screen.name,
             ]
         )
     }
@@ -281,15 +349,7 @@ final class AppSDKCoordinator: SuperwallDelegate {
         paywall = nil
         purchaseController?.setPurchasePlacement(nil)
         purchaseController?.clearPaywall()
-        analytics.capture(
-            PostHogEvent.paywallDismissed,
-            properties: [
-                "placement": model.placement.rawValue,
-                "close_reason": reason.rawValue,
-                "paywall_view_id": model.id,
-                "paywall": PaywallModel.analyticsName,
-            ]
-        )
+        recordDismissed(model.screen, placement: model.placement, reason: reason)
         await paywallPresenter.dismiss()
         return true
     }
@@ -435,10 +495,10 @@ final class AppSDKCoordinator: SuperwallDelegate {
     @discardableResult
     func restorePurchases() async throws -> Bool {
         guard purchasesConfigured else { throw PurchasingError.storeKitProductMissing }
-        let originalUser = clerk?.user?.id
+        let originalUser = signedInUserID
         let originalCustomer = Purchases.shared.appUserID
         let info = try await Purchases.shared.restorePurchases()
-        guard !Task.isCancelled, clerk?.user?.id == originalUser,
+        guard !Task.isCancelled, signedInUserID == originalUser,
               Purchases.shared.appUserID == originalCustomer else { throw CancellationError() }
         let isPro = info.entitlements["pro"]?.isActive == true
         entitlementStore.update(isPro: isPro, source: "restore",
@@ -453,7 +513,80 @@ final class AppSDKCoordinator: SuperwallDelegate {
         return isPro
     }
 
+    /// Asks the server and keeps the sign-in. The app changes over when the screen calls `begin`.
+    func signIn(with proof: SignInProof) async throws -> SignInSession {
+        let session = try await apiClient.signIn(proof)
+        signInStore.save(session)
+        let provider = switch proof {
+        case .apple: "apple"
+        case .google: "google"
+        }
+        analytics.capture(PostHogEvent.signInCompleted, properties: ["provider": provider])
+        return session
+    }
+
+    func begin(_ session: SignInSession) {
+        signInStore.begin(session)
+        rememberSignIn()
+    }
+
+    /// Trades a Clerk sign-in for one of our own, without anyone noticing. If it fails, they stay on Clerk until the next launch.
+    func swapClerkSignIn() async {
+        guard googleClientID != nil, let clerkSignIn, let userID = clerkSignIn.userID() else { return }
+        if signInStore.session == nil {
+            do {
+                guard let token = try await clerkSignIn.token() else { throw APIError.signInAgain }
+                let session = try await apiClient.swapClerkSignIn(token)
+                if session.userID != userID {
+                    try await CollectionRepository(accountID: session.userID).moveItems(fromAccount: userID)
+                }
+                // They may have signed out in the meantime.
+                guard clerkSignIn.userID() == userID else { return }
+                if session.userID != userID { joinedUserID = userID }
+                signInStore.save(session)
+                begin(session)
+                analytics.capture(PostHogEvent.signInSwapped)
+            } catch {
+                let reason = (error as? APIError)?.code ?? String(describing: type(of: error))
+                analytics.capture(PostHogEvent.signInSwapFailed, properties: ["reason": reason])
+                return
+            }
+        }
+        // Otherwise signing out later would fall back to this one.
+        await clerkSignIn.signOut()
+    }
+
+    /// Forgets the sign-in on this iPhone, even when the server can't be reached.
+    func signOut() async {
+        // Still there if Clerk couldn't be reached after a swap.
+        if clerkSignIn?.userID() != nil { await clerkSignIn?.signOut() }
+        guard let session = signInStore.session else { return }
+        signInStore.end()
+        rememberSignIn()
+        try? await apiClient.signOut(session.token)
+    }
+
+    /// Whether deleting the account should also cancel Apple's permission.
+    func usesApple() async throws -> Bool {
+        guard let session = signInStore.session else { return false }
+        return try await apiClient.usesApple(session.token)
+    }
+
+    func rememberSignIn() {
+        if let session = signInStore.session {
+            // Only the server knows when this one ends. See `synchronizeServerEntitlement`.
+            signInMemory.update(userID: session.userID, expiresAt: .distantFuture)
+        } else {
+            signInMemory.update(userID: clerkSignIn?.userID(), expiresAt: clerk?.session?.expireAt)
+        }
+    }
+
     func synchronizeIdentity(userID: String?) async {
+        // A sign-in that ran out must not log the person out of RevenueCat, or they lose Pro.
+        guard userID != nil || accountID == nil else {
+            hasPurchase = await signedPurchase() != nil
+            return
+        }
         notificationCoordinator.setSubscriberID(userID)
         if let userID {
             analytics.identify(userID: userID, isPro: entitlementStore.isPro)
@@ -463,23 +596,23 @@ final class AppSDKCoordinator: SuperwallDelegate {
         guard purchasesConfigured else { return }
         if let userID {
             if Purchases.shared.appUserID != userID {
-                // An account RevenueCat already knows doesn't inherit what was bought while signed out.
-                let boughtSignedOut = Purchases.shared.isAnonymous && entitlementStore.isPro
+                // An account RevenueCat already knows doesn't inherit what was bought while signed out, or on an account joined to it.
+                let boughtElsewhere = (Purchases.shared.isAnonymous || Purchases.shared.appUserID == joinedUserID) && entitlementStore.isPro
                 let login = try? await Purchases.shared.logIn(userID)
-                guard !Task.isCancelled, clerk?.user?.id == userID else { return }
-                if boughtSignedOut, let login, login.customerInfo.entitlements["pro"]?.isActive != true {
+                guard !Task.isCancelled, signedInUserID == userID else { return }
+                if boughtElsewhere, let login, login.customerInfo.entitlements["pro"]?.isActive != true {
                     _ = try? await Purchases.shared.syncPurchases()
                 }
             }
-            guard !Task.isCancelled, clerk?.user?.id == userID else { return }
+            guard !Task.isCancelled, signedInUserID == userID else { return }
             await synchronizeServerEntitlement()
-            guard !Task.isCancelled, clerk?.user?.id == userID else { return }
+            guard !Task.isCancelled, signedInUserID == userID else { return }
             if superwallConfigured { Superwall.shared.identify(userId: userID) }
         } else {
             if !Purchases.shared.isAnonymous {
                 _ = try? await Purchases.shared.logOut()
             }
-            guard !Task.isCancelled, clerk?.user == nil else { return }
+            guard !Task.isCancelled, signedInUserID == nil else { return }
             if superwallConfigured { Superwall.shared.reset() }
         }
         if let distinctID = analytics.distinctID {
@@ -488,12 +621,23 @@ final class AppSDKCoordinator: SuperwallDelegate {
     }
 
     func synchronizeServerEntitlement() async {
-        guard purchasesConfigured, let userID = clerk?.user?.id else { return }
-        guard let result = try? await apiClient.syncSubscription(), !Task.isCancelled,
-              clerk?.user?.id == userID, result.verified, result.isPro else {
-            return
-        }
-        entitlementStore.update(isPro: true, source: "server_sync")
+        guard let userID = signedInUserID else { return }
+        do {
+            let result = try await apiClient.syncSubscription()
+            guard !Task.isCancelled, signedInUserID == userID, result.verified, result.isPro else { return }
+            entitlementStore.update(isPro: true, source: "server_sync")
+        } catch let error as APIError where error.code == "authentication_required" {
+            await endSignInIfServerForgotIt()
+        } catch {}
+    }
+
+    /// Otherwise the server would take a paying member for a guest. This keeps their collection and asks them to sign in again.
+    private func endSignInIfServerForgotIt() async {
+        guard let session = signInStore.session,
+              let isValid = try? await apiClient.isSignInValid(session.token), !isValid,
+              signInStore.session == session else { return }
+        signInMemory.update(userID: session.userID, expiresAt: .distantPast)
+        signInStore.end()
     }
 
     private func resolveAndRegister(

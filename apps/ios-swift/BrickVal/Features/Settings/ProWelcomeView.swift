@@ -183,7 +183,9 @@ struct ProWelcomeView: View {
 
     @ViewBuilder
     private var notificationOffer: some View {
-        if let state = notifications.subscriptionState, state.isActive {
+        // Account alerts come from the server, which can only reach someone who is signed in.
+        if let state = notifications.subscriptionState, state.isActive,
+           state.isTrial || coordinator?.signedInUserID != nil {
             VStack(alignment: .leading, spacing: BrickValStyle.Primitive.space12) {
                 Label(
                     state.isTrial ? "Want a trial reminder?" : "Keep important account alerts on hand",

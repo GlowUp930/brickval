@@ -24,6 +24,9 @@ struct APIError: LocalizedError, Sendable {
         self.usage = usage
     }
 
+    /// Someone whose sign-in ran out. The server would treat the request as a guest's.
+    static let signInAgain = APIError(endpoint: "account", statusCode: 401, code: "unauthorized", serverMessage: nil)
+
     var isProLimit: Bool { statusCode == 402 && feature != nil }
 
     var errorDescription: String? {
@@ -40,6 +43,8 @@ struct APIError: LocalizedError, Sendable {
             return BrickValLocalization.localized("We don't have data for this set number. Double-check the number and try again.")
         case "session_expired", "recovery_expired":
             return BrickValLocalization.localized("This scan session has expired. Retake the photo to try again.")
+        case "sign_in_unavailable":
+            return BrickValLocalization.localized("Sign-in is temporarily unavailable. Please try again shortly.")
         case "rate_limited":
             return BrickValLocalization.localized("Too many requests. Please try again shortly.")
         case "invalid_json", "invalid_request", "invalid_action", "invalid_scan_mode", "invalid_guided_bulk_scan", "invalid_regions":

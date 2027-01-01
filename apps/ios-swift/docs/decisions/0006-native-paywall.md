@@ -33,6 +33,23 @@ default.
   recorded a failure, the paywall appeared anyway, and nothing could close it.
 - The card's price and date are fixed samples and stay labelled "Example".
 
+## The gift after a cancelled payment
+
+Added 2026-12-31. When someone closes Apple's payment sheet, a brick gift box
+(`GiftView.swift`) opens over the paywall and offers a cheaper yearly plan.
+
+- It appears once per install, and only after a cancelled payment. Closing the
+  paywall never triggers it. Close is visible from the start and there is no
+  countdown: Apple removed another app in April 2026 partly over an offer shown
+  after people declined.
+- The plan is the yearly package of the RevenueCat offering `gift`. Without that
+  offering, or if the plan isn't cheaper than the normal yearly one, no gift
+  shows. This is also how to switch it off without a release.
+- The crossed-out price is twelve payments on the monthly plan, and the
+  percentage is measured against it. Both come from the store's prices.
+- The product must be in the same App Store subscription group as the others, or
+  people could hold two subscriptions and get a second trial.
+
 ## Consequences
 
 - Changing the paywall now needs an app release.
@@ -50,6 +67,8 @@ Compare paywalls by name, not by date, because both are live at once.
   events carry the name as `paywall`. Superwall paywalls read
   `superwall_<name in Superwall>`. In 1.17 (204) only the presented and dismissed
   events of the native paywall have it. In 1.16 and older nothing does.
+- The gift counts as a paywall of its own, `gift_brick_box`, with its own
+  `paywall_view_id`. Buying from it records one dismissal, the gift's.
 - RevenueCat gets the customer attribute `purchase_paywall` when a purchase
   succeeds, and not before. Its charts use a customer's latest value, so tagging
   a view would move earlier revenue to the wrong paywall.

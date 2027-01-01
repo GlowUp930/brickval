@@ -135,6 +135,34 @@ struct PaywallRoutingTests {
         #expect(screen.isKeyWindow, "The app's own window should take input again")
     }
 
+    /// The gift is a second screen over the paywall. Neither may stay behind once it is bought.
+    @Test func buyingTheGiftClosesBothScreens() async throws {
+        let shownKey = "brickvalue_gift_offer_shown"
+        UserDefaults.standard.removeObject(forKey: shownKey)
+        defer { UserDefaults.standard.removeObject(forKey: shownKey) }
+        let screen = try TestScreen()
+        defer { screen.tearDown() }
+        let harness = PaywallHarness(presenter: PaywallPresenter())
+        harness.store.offer = .sampleWithGift
+        harness.store.purchaseResult = .cancelled
+
+        try screen.openPaywall(with: harness.coordinator)
+        let paywall = try #require(harness.coordinator.paywall)
+        await screen.wait { paywall.phase == .ready(.sampleWithGift) }
+        await paywall.purchase()
+        await screen.wait { screen.isShowingGift }
+        #expect(screen.isShowingGift)
+
+        harness.store.purchaseResult = .purchased
+        await paywall.purchase()
+        await screen.wait { !screen.isShowingPaywall && screen.isKeyWindow }
+
+        #expect(harness.store.purchasedIDs.last == "gift")
+        #expect(!screen.isShowingPaywall)
+        #expect(harness.coordinator.paywall == nil)
+        #expect(screen.isKeyWindow, "The app's own window should take input again")
+    }
+
     @Test func superwallPromoActionStartsOfferCodeRedemption() async {
         let coordinator = AppSDKCoordinator(
             entitlementStore: EntitlementStore(defaults: testDefaults()),
@@ -351,6 +379,7 @@ struct PaywallRoutingTests {
 @MainActor
 private final class PaywallHarness {
     let presenter = FakePaywallPresenter()
+    let store = FakePaywallStore()
     let entitlements = BrickVal.EntitlementStore(defaults: UserDefaults(suiteName: "PaywallHarness.\(UUID().uuidString)")!)
     let coordinator: AppSDKCoordinator
 
@@ -359,7 +388,7 @@ private final class PaywallHarness {
             entitlementStore: entitlements,
             purchaseServicesEnabled: false,
             dismissPresentedPaywall: {},
-            paywallStore: FakePaywallStore(),
+            paywallStore: store,
             paywallPresenter: realPresenter ?? presenter
         )
     }
@@ -386,6 +415,10 @@ private final class TestScreen {
     var isShowingPaywall: Bool {
         guard let paywallWindow, !paywallWindow.isHidden else { return false }
         return paywallWindow.rootViewController?.presentedViewController != nil
+    }
+
+    var isShowingGift: Bool {
+        isShowingPaywall && paywallWindow?.rootViewController?.presentedViewController?.presentedViewController != nil
     }
 
     /// Finds the new window at once, because the app under test may open a paywall of its own.

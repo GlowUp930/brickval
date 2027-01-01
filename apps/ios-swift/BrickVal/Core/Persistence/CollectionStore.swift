@@ -47,11 +47,11 @@ final class CollectionStore {
     var totalQuantity: Int { items.reduce(0) { $0 + $1.quantity } }
     var uniqueItemCount: Int { Set(items.map(\.collectionIdentity)).count }
 
-    func loadIfNeeded(cleanupOnly: Bool = false) async {
-        if !hasLoaded { await load(cleanupOnly: cleanupOnly) }
+    func loadIfNeeded() async {
+        if !hasLoaded { await load() }
     }
 
-    func load(cleanupOnly: Bool = false) async {
+    func load() async {
         guard !isLoading, !isSaving else { return }
         isLoading = true
         defer { isLoading = false; resumeWriters() }
@@ -71,7 +71,7 @@ final class CollectionStore {
                 try await repository.removeAll()
                 defaults.removeObject(forKey: deletionKey)
             }
-            guard !cleanupOnly, !accountDeleted else { return }
+            guard !accountDeleted else { return }
             needsOwnershipChoice = await repository.needsOwnershipChoice()
             install(try await repository.load())
             hasLoaded = true
@@ -103,33 +103,7 @@ final class CollectionStore {
     func add(_ newItems: [CollectionItem], isPro: Bool, freeLimit: Int = 10) async throws {
         try await ensureReadyToWrite()
         guard !newItems.isEmpty else { return }
-        var updatedItems = items
-        for item in newItems {
-            var updated = item
-            updated.marketHistory = item.recordedHistory
-            if let index = updatedItems.firstIndex(where: { $0.id == item.id }) {
-                let combined = updatedItems[index].recordedHistory + updated.marketHistory
-                updated.marketHistory = Dictionary(combined.map { ($0.date, $0) }, uniquingKeysWith: { _, latest in latest })
-                    .values.sorted { $0.date < $1.date }
-                let previous = updatedItems[index]
-                if (updated.marketValueUSD ?? 0) <= 0, (previous.marketValueUSD ?? 0) > 0 {
-                    updated.marketValueUSD = previous.marketValueUSD
-                    updated.dataSource = previous.dataSource
-                    updated.valuationUpdatedAt = previous.valuationUpdatedAt ?? previous.addedAt
-                    updated.pricingSnapshot = previous.pricingSnapshot
-                }
-                updated.pricingSnapshot = updated.pricingSnapshot ?? previous.pricingSnapshot
-                updated.alternateMarketSales = updatedItems[index].alternateMarketSales
-                updated.marketSales = updatedItems[index].marketSales
-                updated.marketHistoryFetchedAt = updatedItems[index].marketHistoryFetchedAt
-                updated.marketHistoryMetadataVersion = updatedItems[index].marketHistoryMetadataVersion
-                updated.quantity += updatedItems[index].quantity
-                updatedItems.remove(at: index)
-                updatedItems.insert(updated, at: 0)
-            } else {
-                updatedItems.insert(updated, at: 0)
-            }
-        }
+        let updatedItems = items.adding(newItems)
         let updatedUniqueCount = Set(updatedItems.map(\.collectionIdentity)).count
         guard isPro || updatedUniqueCount <= freeLimit else {
             throw CollectionStoreError.freeLimitReached(limit: freeLimit, used: uniqueItemCount)
@@ -236,6 +210,10 @@ final class CollectionStore {
                 }
             } catch is CancellationError { return }
             catch {
+                if let failure = error as? APIError, failure.statusCode == 401 {
+                    historyErrorMessage = failure.localizedDescription
+                    break
+                }
                 historyErrorMessage = BrickValLocalization.localized("Some price history could not be refreshed. Pull down to retry.")
                 if let failure = error as? APIError, failure.statusCode == 429 {
                     historyRetryAfter = .now.addingTimeInterval(60)
@@ -468,5 +446,39 @@ private extension CollectionItem {
 
     var collectionIdentity: String {
         "\(itemType.rawValue)-\(setNumber.lowercased())-\(colorID.map(String.init) ?? "none")"
+    }
+}
+
+extension [CollectionItem] {
+    /// Newly saved items come first. A copy of a saved item raises its quantity instead of adding a row.
+    func adding(_ newItems: [CollectionItem]) -> [CollectionItem] {
+        var updatedItems = self
+        for item in newItems {
+            var updated = item
+            updated.marketHistory = item.recordedHistory
+            if let index = updatedItems.firstIndex(where: { $0.id == item.id }) {
+                let combined = updatedItems[index].recordedHistory + updated.marketHistory
+                updated.marketHistory = Dictionary(combined.map { ($0.date, $0) }, uniquingKeysWith: { _, latest in latest })
+                    .values.sorted { $0.date < $1.date }
+                let previous = updatedItems[index]
+                if (updated.marketValueUSD ?? 0) <= 0, (previous.marketValueUSD ?? 0) > 0 {
+                    updated.marketValueUSD = previous.marketValueUSD
+                    updated.dataSource = previous.dataSource
+                    updated.valuationUpdatedAt = previous.valuationUpdatedAt ?? previous.addedAt
+                    updated.pricingSnapshot = previous.pricingSnapshot
+                }
+                updated.pricingSnapshot = updated.pricingSnapshot ?? previous.pricingSnapshot
+                updated.alternateMarketSales = updatedItems[index].alternateMarketSales
+                updated.marketSales = updatedItems[index].marketSales
+                updated.marketHistoryFetchedAt = updatedItems[index].marketHistoryFetchedAt
+                updated.marketHistoryMetadataVersion = updatedItems[index].marketHistoryMetadataVersion
+                updated.quantity += updatedItems[index].quantity
+                updatedItems.remove(at: index)
+                updatedItems.insert(updated, at: 0)
+            } else {
+                updatedItems.insert(updated, at: 0)
+            }
+        }
+        return updatedItems
     }
 }

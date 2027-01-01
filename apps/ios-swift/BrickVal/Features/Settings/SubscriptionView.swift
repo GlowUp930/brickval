@@ -1,16 +1,10 @@
-import ClerkKit
 import SwiftUI
 
 struct SubscriptionView: View {
     @Environment(EntitlementStore.self) private var entitlements
     @Environment(MonetizationStore.self) private var monetization
     @Environment(\.appSDKCoordinator) private var coordinator
-    @State private var showAccount = false
     @State private var message: String?
-
-    private var isSignedOut: Bool {
-        coordinator?.clerk != nil && coordinator?.clerk?.user == nil
-    }
 
     var body: some View {
         List {
@@ -29,10 +23,8 @@ struct SubscriptionView: View {
 
             if !entitlements.isPro {
                 Section {
-                    Button(isSignedOut ? "Sign in to upgrade" : "View upgrade options", systemImage: isSignedOut ? "person.crop.circle.badge.plus" : "sparkles") {
-                        if isSignedOut {
-                            showAccount = true
-                        } else if let coordinator {
+                    Button("View upgrade options", systemImage: "sparkles") {
+                        if let coordinator {
                             coordinator.presentUpgrade()
                         } else {
                             message = BrickValLocalization.localized("Upgrade options are not configured for this build.")
@@ -89,11 +81,6 @@ struct SubscriptionView: View {
             }
         } message: {
             Text(coordinator?.paywallPresentationError ?? BrickValLocalization.localized("Something went wrong. Please try again in a moment."))
-        }
-        .sheet(isPresented: $showAccount) {
-            NavigationStack {
-                AccountView()
-            }
         }
     }
 

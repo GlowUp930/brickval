@@ -44,6 +44,8 @@ struct SDKEnvironmentRootView: View {
                 AccountView()
                     .environment(clerk)
             }
+        } else if ProcessInfo.processInfo.arguments.contains("-showSignInDemo") {
+            SignInDemoView()
         } else if (
             ProcessInfo.processInfo.arguments.contains("-showOnboardingDemo") ||
                 ProcessInfo.processInfo.arguments.contains("-showOnboardingAccountDemo")
@@ -107,14 +109,17 @@ struct SDKEnvironmentRootView: View {
                     .onChange(of: ObjectIdentifier(collection), initial: true) {
                         accountDeletionCleanup.track(collection)
                     }
+                    .onChange(of: clerk.session?.expireAt, initial: true) { coordinator.rememberSignIn() }
+                    // Clerk's user can appear after launch. Not a `.task`: joining another account would cancel it halfway.
+                    .onChange(of: clerk.user?.id, initial: true) { Task { await coordinator.swapClerkSignIn() } }
                     .task { await accountDeletionCleanup.run(clerk.auth.events) }
-                    .task(id: clerk.user?.id) {
-                        let userID = clerk.user?.id
+                    .task(id: coordinator.signedInUserID) {
+                        let userID = coordinator.signedInUserID
                         await coordinator.synchronizeIdentity(userID: userID)
-                        guard !Task.isCancelled, clerk.user?.id == userID else { return }
+                        guard !Task.isCancelled, coordinator.signedInUserID == userID else { return }
                         await monetization.refresh(
                             using: coordinator.apiClient,
-                            signedIn: clerk.user != nil
+                            signedIn: userID != nil
                         )
                         coordinator.setMonetizationCohort(monetization.accessCohort)
                     }

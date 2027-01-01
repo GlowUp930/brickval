@@ -122,11 +122,13 @@ final class RevenueCatPurchaseController: PurchaseController, OfferCodeRedemptio
 
     /// Prices and trial eligibility for the built-in paywall, straight from the store.
     func paywallOffer() async throws -> PaywallOffer {
-        let offering = try await Purchases.shared.offerings().current
-        let yearly = offering?.annual?.storeProduct
-        let monthly = offering?.monthly?.storeProduct
-        let products = [yearly, monthly].compactMap(\.self)
-        guard !products.isEmpty else { throw PurchasingError.storeKitProductMissing }
+        let offerings = try await Purchases.shared.offerings()
+        let yearly = offerings.current?.annual?.storeProduct
+        let monthly = offerings.current?.monthly?.storeProduct
+        // Without this offering in RevenueCat, no gift is shown.
+        let gift = offerings.offering(identifier: "gift")?.annual?.storeProduct
+        guard yearly != nil || monthly != nil else { throw PurchasingError.storeKitProductMissing }
+        let products = [yearly, monthly, gift].compactMap(\.self)
         paywallProducts = Dictionary(products.map { ($0.productIdentifier, $0) }, uniquingKeysWith: { first, _ in first })
         let eligibility = await Purchases.shared.checkTrialOrIntroDiscountEligibility(
             productIdentifiers: Array(paywallProducts.keys)
@@ -134,6 +136,7 @@ final class RevenueCatPurchaseController: PurchaseController, OfferCodeRedemptio
         return PaywallOffer(
             yearly: yearly,
             monthly: monthly,
+            gift: gift,
             trialStatus: eligibility.mapValues(\.status)
         )
     }

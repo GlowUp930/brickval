@@ -104,13 +104,13 @@ struct BrickValApp: App {
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active { Task { await notifications.refreshAuthorizationStatus() } }
                 }
-                .onChange(of: sdkCoordinator.clerk?.user?.id, initial: true) { previous, userID in
-                    guard collectionStore.ownerKey != userID.map(CollectionRepository.key) else { return }
+                .onChange(of: sdkCoordinator.accountID, initial: true) { previous, accountID in
+                    guard collectionStore.ownerKey != accountID.map(CollectionRepository.key) else { return }
                     router.collectionPath.removeAll()
                     router.scanPath.removeAll()
                     router.settingsPath.removeAll()
                     if previous != nil { router.selectedTab = .scan }
-                    collectionStore = CollectionStore(repository: CollectionRepository(accountID: userID))
+                    collectionStore = CollectionStore(repository: CollectionRepository(accountID: accountID))
                 }
                 .onChange(of: collectionStore.items.isEmpty) { _, empty in
                     notifications.updateCollectionPresence(!empty)

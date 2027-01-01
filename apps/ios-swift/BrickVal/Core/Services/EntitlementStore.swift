@@ -25,7 +25,8 @@ final class EntitlementStore {
         ProcessInfo.processInfo.arguments.contains("-showProfileTabDemo") ||
         ProcessInfo.processInfo.arguments.contains("-showProGatingDemo") ||
         ProcessInfo.processInfo.arguments.contains("-showProWelcomeDemo") ||
-        ProcessInfo.processInfo.arguments.contains("-showSettingsRootDemo")
+        ProcessInfo.processInfo.arguments.contains("-showSettingsRootDemo") ||
+        ProcessInfo.processInfo.arguments.contains("-showProMemberDemo")
 
     @ObservationIgnored private let forcesWelcomeForDemo =
         ProcessInfo.processInfo.arguments.contains("-showProWelcomeDemo")
