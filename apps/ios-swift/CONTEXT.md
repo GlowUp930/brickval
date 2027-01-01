@@ -5,10 +5,11 @@ build notes are in [`docs/history/`](docs/history/); they are records, not rules
 
 ## Current release
 
-Version and build number are in `project.yml`. Latest upload: **1.17.1 (205)** on
-30 December 2026, from commit `75864d1`. It was uploaded to App Store Connect and not
-submitted to App Review. All 339 unit tests, 46 screen tests and the localization audit
-passed.
+Version and build number are in `project.yml`. Latest upload: **1.18 (206)** on
+1 January 2027, from commit `05c264d`. It was uploaded to App Store Connect and not
+submitted to App Review. All 391 unit tests, 52 screen tests and the localization audit
+passed. It is the first build with BrickValue's own sign-in switched on, and it also has
+optional accounts and the gift offer. The App Store has 1.17.
 
 Still open:
 
@@ -16,9 +17,12 @@ Still open:
   live camera.
 - Not tested: buying while signed out, then signing in to an account without Pro.
   `AppSDKCoordinator` asks RevenueCat to move the purchase across.
-- Not released: optional accounts and the gift offer. Not tested with a real purchase:
+- Not released: our own sign-in, optional accounts and the gift offer. Next is the rehearsal
+  on real iPhones, step 4 of the
+  [plan](../../docs/superpowers/plans/2026-12-31-better-auth-migration.md). Not tested with a real purchase:
   scanning with Apple's signed purchase, and buying the gift plan.
-- Apple's processing and the TestFlight groups for 205 were not checked.
+- Apple's processing and the TestFlight groups for 206 were not checked, because the site
+  asked for sign-in. Its crash symbols were not sent to Sentry.
 - Launch and sign-in hangs on iOS 17 (Sentry BRICKVAL-12 and BRICKVAL-18) have no confirmed
   cause. See the [investigation](../../docs/audits/2026-10-20-fatal-launch-hang.md).
 - No native speaker has checked the newer translations.
