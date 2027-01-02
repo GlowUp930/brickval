@@ -26,7 +26,7 @@ test("search engines can read the prices shown on public pages, and no other API
 
 test("search engines can read every public page, and no page behind a sign-in", () => {
   for (const path of paths) assert.equal(mayRead(path), true, path);
-  for (const path of ["/scan", "/account", "/bulk", "/upgrade", "/onboarding"]) assert.equal(mayRead(path), false, path);
+  for (const path of ["/account", "/bulk", "/upgrade", "/onboarding"]) assert.equal(mayRead(path), false, path);
 });
 
 test("the sitemap lists every public page with the day it really changed", () => {
@@ -60,14 +60,15 @@ test("every public page uses its own entry, so none claims to be another page", 
 });
 
 test("the homepage links to every guide, so visitors and search engines can find them", () => {
-  assert.equal(GUIDES.length, 4);
+  assert.equal(GUIDES.length, 6);
   assert.ok(readFileSync("src/app/page.tsx", "utf8").includes("GUIDES.map("));
 });
 
 test("the site gives search engines one name, and never the old one", () => {
   const site = homeStructuredData["@graph"].find(item => item["@type"] === "WebSite");
-  assert.equal(site?.name, "BrickValue");
-  assert.equal(site?.url, "https://brickvalue.live/");
+  assert.ok(site && "name" in site && "url" in site);
+  assert.equal(site.name, "BrickValue");
+  assert.equal(site.url, "https://brickvalue.live/");
   assert.doesNotMatch(JSON.stringify([homeStructuredData, PUBLIC_PAGES]), /BrickVal(?!ue)/);
 });
 

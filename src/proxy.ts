@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 
 const isProtectedRoute = createRouteMatcher([
-  "/scan(.*)",
   "/result(.*)",
   "/upgrade(.*)",
 ]);

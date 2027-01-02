@@ -2,9 +2,9 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { BrandMark } from "@/components/BrandMark";
 import { AppStoreBadge } from "@/components/home/AppStoreBadge";
-import { APP_STORE_URL, GUIDES } from "@/lib/site";
+import { GUIDES, appStoreUrl, faqStructuredData } from "@/lib/site";
 
-type Question = { question: string; answer: ReactNode };
+type Question = { question: string; answer: ReactNode; answerText?: string };
 
 const headingStyle = "font-display text-3xl font-extrabold leading-tight tracking-tight text-balance sm:text-4xl";
 
@@ -13,20 +13,43 @@ const isItFree: Question = {
   answer: "The app is free to download. Using it needs BrickValue Pro, a subscription you can cancel anytime. The yearly plan starts with a free trial.",
 };
 
+function plainAnswer(question: Question): string | null {
+  if (question.answerText) return question.answerText;
+  return typeof question.answer === "string" ? question.answer : null;
+}
+
 /** The pages people reach from search. On wide screens the example sits beside the intro and the first section. */
-export function GuidePage({ heading, intro, example, firstSection, questions, children }: {
+export function GuidePage({ heading, intro, example, firstSection, questions, campaign, extraJsonLd, children }: {
   heading: string;
   intro: string;
   example: ReactNode;
   firstSection: ReactNode;
   questions: Question[];
+  campaign: string;
+  extraJsonLd?: Record<string, unknown>[];
   children: ReactNode;
 }) {
+  const faqs = [...questions, isItFree]
+    .map(question => {
+      const answer = plainAnswer(question);
+      return answer ? { question: question.question, answer } : null;
+    })
+    .filter((item): item is { question: string; answer: string } => item !== null);
+
   return (
     <div className="guide min-h-dvh overflow-x-clip bg-[var(--background)] text-pretty text-[var(--foreground)]">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify({
+            "@context": "https://schema.org",
+            "@graph": [faqStructuredData(faqs), ...(extraJsonLd ?? [])],
+          }),
+        }}
+      />
       <header className="mx-auto flex max-w-6xl items-center justify-between gap-6 px-5 py-4 sm:px-8">
         <Link href="/" className="rounded-xl"><BrandMark iconClassName="h-10 w-10" textClassName="text-xl" /></Link>
-        <a href={APP_STORE_URL} className="inline-flex min-h-11 items-center rounded-xl bg-[var(--accent)] px-5 font-bold text-[var(--accent-fg)] transition-transform active:scale-[0.98]">Get the app</a>
+        <a href={appStoreUrl(`${campaign}-header`)} className="inline-flex min-h-11 items-center rounded-xl bg-[var(--accent)] px-5 font-bold text-[var(--accent-fg)] transition-transform active:scale-[0.98]">Get the app</a>
       </header>
 
       <main className="mx-auto flex max-w-6xl flex-col gap-24 px-5 pt-8 pb-24 sm:px-8 md:gap-32 md:pt-14 md:pb-32">
@@ -34,7 +57,7 @@ export function GuidePage({ heading, intro, example, firstSection, questions, ch
           <h1 className="font-display text-[2.4rem] font-extrabold leading-[1.05] tracking-tight text-balance sm:text-5xl md:text-6xl lg:col-span-2 lg:text-7xl">{heading}</h1>
           <div className="flex flex-col items-start gap-7">
             <p className="max-w-md text-lg leading-8 text-[var(--muted-strong)] md:text-xl md:leading-9">{intro}</p>
-            <AppStoreBadge />
+            <AppStoreBadge campaign={`${campaign}-hero`} />
           </div>
           <div className="lg:row-span-2">{example}</div>
           <div className="mt-15 md:mt-18 lg:mt-4">{firstSection}</div>
@@ -56,7 +79,7 @@ export function GuidePage({ heading, intro, example, firstSection, questions, ch
 
         <section className="flex flex-col items-center gap-6 rounded-3xl bg-[var(--accent)] px-6 py-16 text-center text-[var(--accent-fg)] md:py-20">
           <h2 className="font-display text-5xl font-extrabold tracking-tight md:text-6xl">Try It Free</h2>
-          <AppStoreBadge />
+          <AppStoreBadge campaign={`${campaign}-footer`} />
           <p className="font-semibold">Cancel anytime.</p>
         </section>
       </main>
@@ -68,6 +91,7 @@ export function GuidePage({ heading, intro, example, firstSection, questions, ch
           </nav>
           <nav aria-label="Contact and legal" className="flex flex-wrap gap-x-6 gap-y-3 underline underline-offset-4">
             <a href="mailto:HelloBrickval@outlook.com">HelloBrickval@outlook.com</a>
+            <Link href="/scan" prefetch={false}>Web scanner</Link>
             <Link href="/privacy" prefetch={false}>Privacy</Link>
             <Link href="/terms" prefetch={false}>Terms</Link>
           </nav>

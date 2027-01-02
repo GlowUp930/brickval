@@ -107,7 +107,7 @@ export function LotGuess() {
               {lotReply(lot.reduce((sum, cents) => sum + cents, 0), guess)}
             </p>
             <div className="flex flex-wrap items-center gap-x-[22px] gap-y-3">
-              <div className="min-[821px]:hidden"><AppStoreBadge /></div>
+              <div className="min-[821px]:hidden"><AppStoreBadge campaign="home-hero" /></div>
               <button type="button" onClick={reset} className="home-press min-h-12 text-[17px] font-bold underline underline-offset-4">Guess again</button>
             </div>
             <p className="text-[#55555d]">Now try it on your own figures.</p>

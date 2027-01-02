@@ -7,13 +7,12 @@ export default function robots(): MetadataRoute.Robots {
       {
         userAgent: "*",
         // Public pages load their prices from this address, so search engines need it to see them.
-        allow: ["/", "/api/home-prices"],
+        allow: ["/", "/scan", "/api/home-prices"],
         disallow: [
           "/account",
           "/api/",
           "/bulk",
           "/onboarding",
-          "/scan",
           "/upgrade",
         ],
       },
