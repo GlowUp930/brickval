@@ -142,3 +142,14 @@ The homepage has its own light look and does not follow the colour, type or layo
 - Order: guess the lot, badges, video, set price history, sold prices, call to action (no prices), footer.
 - The BrickLink notice must stay, word for word. BrickLink appears as text, never as a partner.
 - Example prices come from `/api/home-prices` and are never written into the code.
+
+## Search pages (since January 2027)
+
+`/lego-minifigure-scanner`, `/lego-minifigure-value`, `/lego-set-value` and `/lego-collection-tracker` answer
+what people search for. They follow the colour, type and layout rules above and share
+`src/components/guide/GuidePage.tsx`.
+
+- Each page answers one question, with a working example beside the first section.
+- Say only what the app does today. It can't read the code on a sealed box, and sets are looked up by number.
+- Titles, descriptions and sitemap dates live in `src/lib/site.ts`. Change a page's date only when its content changes.
+- The closing call to action matches the homepage: "Try It Free" and "Cancel anytime.", with no prices.

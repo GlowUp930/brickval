@@ -1,5 +1,6 @@
 import type { BrickLinkPriceGuide } from "./bricklink";
 import { historySales, type HistorySale } from "./collection-history";
+import { LOT_FIGURES } from "./lot-figures";
 
 export type HomePrices = {
   fetched_at: string;
@@ -12,7 +13,7 @@ type SoldGuides = { sold_new: BrickLinkPriceGuide | null; sold_used: BrickLinkPr
 
 export const HOME_SET = "10307";
 /** Same photo and order as the app's lot demo (OnboardingView.swift). */
-export const HOME_FIGURES = ["sh0047", "sh0010", "sh0025a", "sh0009", "sh0015", "sh0145"];
+export const HOME_FIGURES = LOT_FIGURES.map(figure => figure.id);
 
 export async function loadHomePrices(
   loadSold: (type: "set" | "minifig", id: string) => Promise<SoldGuides>,

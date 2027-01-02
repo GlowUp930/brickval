@@ -1,15 +1,8 @@
-import type { Metadata } from "next";
 import Link from "next/link";
 import { Logo } from "@/components/Logo";
+import { pageMetadata } from "@/lib/site";
 
-export const metadata: Metadata = {
-  title: "Terms | BrickValue",
-  description:
-    "Read the BrickValue terms for LEGO set identification, USD market value estimates, purchases, subscriptions, account deletion, and LEGO trademark disclaimers.",
-  alternates: {
-    canonical: "/terms",
-  },
-};
+export const metadata = pageMetadata("/terms");
 
 export default function TermsPage() {
   return (
