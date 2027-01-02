@@ -3,7 +3,7 @@ import { pageMetadata } from "@/lib/site";
 
 export const metadata = pageMetadata("/privacy");
 
-const lastUpdated = "September 5, 2026";
+const lastUpdated = "January 2, 2027";
 
 const sections = [
   {
@@ -15,7 +15,8 @@ const sections = [
   {
     title: "Information We Collect",
     body: [
-      "Account information: if you sign in, BrickValue receives basic account identifiers such as your user ID and email address when provided by the sign-in method.",
+      "Account information: an account is optional. If you sign in with Apple or Google, we store your user ID, your email address (or Apple's private relay address), your name if it was provided, and the ID that Apple or Google gives us for you. We don't receive your Apple or Google password.",
+      "Sign-in information: for each sign-in, we store when it started and expires, and the internet (IP) address and the app or browser details it came from. We use this to keep you signed in and protect your account. A sign-in lasts up to a year and renews when you use the app.",
       "Scan information: when you scan or enter a LEGO set or minifigure, we process the image or number you provide so we can identify the item and return market pricing.",
       "Usage information: we store scan counts, Pro access status, and cached API responses needed to operate the app and reduce repeated calls to external services.",
       "Payment information: payments are handled by a secure payment processor. BrickValue does not store full card numbers. We store purchase or subscription status needed to unlock paid access.",
