@@ -1,150 +1,82 @@
-"use client";
-
-import { useState } from "react";
-import { ImageUploader } from "@/components/scan/ImageUploader";
-import { ManualEntry } from "@/components/scan/ManualEntry";
-import { UserButton } from "@clerk/nextjs";
 import Link from "next/link";
-import { motion } from "framer-motion";
 import { BrandMark } from "@/components/BrandMark";
+import { AppStoreBadge } from "@/components/home/AppStoreBadge";
+import { ScanClient } from "@/components/scan/ScanClient";
+import { GUIDES, appStoreUrl, faqStructuredData, pageMetadata } from "@/lib/site";
+
+export const metadata = pageMetadata("/scan");
+
+const faqs = [
+  {
+    question: "What can the web scanner identify?",
+    answer: "Photograph a minifigure, photograph a set box so the set number can be read, or type the set number.",
+  },
+  {
+    question: "Does the iPhone app scan set boxes?",
+    answer: "No. In the iPhone app, sets are looked up by number. Scanning is for minifigures.",
+  },
+  {
+    question: "Are the prices sold prices or asking prices?",
+    answer: "BrickValue prefers completed BrickLink sales. If there are no sales yet, it shows the average asking price and labels it.",
+  },
+];
 
 export default function ScanPage() {
-  const [showManual, setShowManual] = useState(false);
-  const [mode, setMode] = useState<"set" | "minifig">("set");
-  const authEnabled = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
-
   return (
-    <main className="min-h-screen flex flex-col" style={{ background: "var(--background)" }}>
-
-      {/* Header */}
-      <header
-        className="flex items-center justify-between px-5 py-4 border-b"
-        style={{ borderColor: "var(--border)", background: "var(--surface)" }}
-      >
-        <Link href="/" className="inline-flex items-center">
-          <BrandMark iconClassName="h-7 w-7" textClassName="text-sm" />
-        </Link>
-        {authEnabled ? (
-          <UserButton />
-        ) : (
-          <span className="text-xs font-semibold uppercase tracking-[0.2em]" style={{ color: "var(--muted)" }}>
-            Preview
-          </span>
-        )}
+    <div className="guide min-h-dvh overflow-x-clip bg-[var(--background)] text-[var(--foreground)]">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify({ "@context": "https://schema.org", "@graph": [faqStructuredData(faqs)] }),
+        }}
+      />
+      <header className="mx-auto flex max-w-6xl items-center justify-between gap-6 px-5 py-4 sm:px-8">
+        <Link href="/" className="rounded-xl"><BrandMark iconClassName="h-10 w-10" textClassName="text-xl" /></Link>
+        <a href={appStoreUrl("scanner-header")} className="inline-flex min-h-11 items-center rounded-xl bg-[var(--accent)] px-5 font-bold text-[var(--accent-fg)]">Get the app</a>
       </header>
-
-      {/* Content */}
-      <div className="flex-1 flex flex-col items-center justify-center px-5 py-10 max-w-sm mx-auto w-full gap-8">
-        {!authEnabled ? (
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="w-full rounded-3xl p-6 flex flex-col gap-4 text-center"
-            style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
-          >
-            <h1 className="text-2xl font-bold" style={{ color: "var(--foreground)" }}>
-              Preview build
-            </h1>
-            <p className="text-sm leading-relaxed" style={{ color: "var(--muted)" }}>
-              Sign-in keys are not configured in this environment yet, so scanning is disabled here.
+      <main className="mx-auto flex max-w-6xl flex-col gap-12 px-5 pt-8 pb-16 sm:px-8">
+        <div className="grid items-start gap-10 lg:grid-cols-2">
+          <div className="flex flex-col items-start gap-6">
+            <h1 className="font-display text-[2.4rem] font-extrabold leading-[1.05] tracking-tight text-balance sm:text-5xl">LEGO scanner for minifigures and sets</h1>
+            <p className="max-w-md text-lg leading-8 text-[var(--muted-strong)]">
+              Photograph a minifigure or a set box, or type a set number. Then check recent sold prices.
             </p>
-            <p className="text-sm leading-relaxed" style={{ color: "var(--muted)" }}>
-              Add the Clerk preview environment variables to test the full scan flow.
-            </p>
-            <Link
-              href="/"
-              className="inline-flex items-center justify-center rounded-2xl px-5 py-3 font-semibold"
-              style={{ background: "var(--accent)", color: "var(--accent-fg)" }}
-            >
-              Back to home
-            </Link>
-          </motion.div>
-        ) : (
-          <>
-
-            {/* Title */}
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="text-center"
-            >
-              <h1 className="text-3xl font-bold mb-2" style={{ color: "var(--foreground)" }}>
-                {mode === "set" ? "Scan a Set" : "Scan a Minifig"}
-              </h1>
-              <p className="text-sm" style={{ color: "var(--muted)" }}>
-                {mode === "set"
-                  ? "Take a photo of the box or enter the set number manually."
-                  : "Take a photo of your LEGO minifigure to get its current market value."}
-              </p>
-            </motion.div>
-
-            {/* Mode toggle */}
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.05 }}
-              className="flex w-full rounded-xl p-1 gap-1"
-              style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
-            >
-              <button
-                onClick={() => setMode("set")}
-                className="flex-1 py-2 rounded-lg text-sm font-semibold transition-all"
-                style={mode === "set"
-                  ? { background: "var(--accent)", color: "var(--accent-fg)" }
-                  : { color: "var(--muted)" }}
-              >
-                Set
-              </button>
-              <button
-                onClick={() => setMode("minifig")}
-                className="flex-1 py-2 rounded-lg text-sm font-semibold transition-all"
-                style={mode === "minifig"
-                  ? { background: "var(--accent)", color: "var(--accent-fg)" }
-                  : { color: "var(--muted)" }}
-              >
-                Minifigure
-              </button>
-            </motion.div>
-
-            {/* Upload card */}
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.1 }}
-              className="w-full rounded-3xl p-6 flex flex-col gap-4"
-              style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
-            >
-              <ImageUploader mode={mode} onManualEntry={() => setShowManual(true)} />
-            </motion.div>
-
-            {/* Divider + Manual entry — only shown for set mode */}
-            {mode === "set" && (
-              <>
-                <div className="flex items-center gap-4 w-full">
-                  <hr className="flex-1" style={{ borderColor: "var(--border)" }} />
-                  <span className="text-xs font-medium" style={{ color: "var(--muted)" }}>or enter manually</span>
-                  <hr className="flex-1" style={{ borderColor: "var(--border)" }} />
-                </div>
-
-                <motion.div
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.2 }}
-                  className="w-full"
-                >
-                  <ManualEntry />
-                </motion.div>
-
-                {showManual && (
-                  <p className="text-xs text-center -mt-4" style={{ color: "var(--muted)" }}>
-                    Can&apos;t find a number in the photo? Type it above.
-                  </p>
-                )}
-              </>
-            )}
-          </>
-        )}
-      </div>
-    </main>
+            <AppStoreBadge campaign="scanner-hero" />
+          </div>
+          <div className="rounded-3xl border border-[var(--border)] bg-[var(--surface-2)]">
+            <ScanClient />
+          </div>
+        </div>
+        <section>
+          <h2 className="font-display text-3xl font-extrabold tracking-tight">How the web scanner works</h2>
+          <p className="mt-4 max-w-prose text-lg leading-8 text-[var(--muted-strong)]">
+            Photograph one minifigure, or photograph a set box so the set number can be read. You can also type the set number. BrickValue then looks up recent prices. Sold prices come from completed BrickLink sales. If there are no sales yet, the page shows an asking price and labels it.
+          </p>
+          <p className="mt-4 max-w-prose text-lg leading-8 text-[var(--muted-strong)]">
+            The iPhone app scans minifigures with the camera. Sets in the app are looked up by number. For a longer guide, see the{" "}
+            <Link href="/lego-minifigure-scanner" className="underline underline-offset-4">LEGO minifigure scanner</Link>
+            {" "}page, or check{" "}
+            <Link href="/lego-value" className="underline underline-offset-4">what your LEGO is worth</Link>.
+          </p>
+        </section>
+        <section className="grid gap-6 sm:grid-cols-3">
+          {faqs.map(faq => (
+            <article key={faq.question}>
+              <h3 className="text-lg font-extrabold">{faq.question}</h3>
+              <p className="mt-2 leading-7 text-[var(--muted-strong)]">{faq.answer}</p>
+            </article>
+          ))}
+        </section>
+        <AppStoreBadge campaign="scanner-footer" />
+        <p className="text-sm leading-6 text-[var(--muted-strong)]">
+          The term &apos;BrickLink&apos; is a trademark of the LEGO Group BrickLink. This application uses the BrickLink API but is not endorsed or certified by LEGO BrickLink, Inc.
+        </p>
+      </main>
+      <footer className="mx-auto max-w-6xl px-5 pb-14 text-[15px] leading-6 sm:px-8">
+        <nav aria-label="Guides" className="flex flex-wrap gap-x-6 gap-y-3 border-t border-[var(--border)] pt-8 font-bold underline underline-offset-4">
+          {GUIDES.map(({ href, label }) => <Link key={href} href={href} prefetch={false}>{label}</Link>)}
+        </nav>
+      </footer>
+    </div>
   );
 }

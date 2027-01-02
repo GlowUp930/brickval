@@ -7,7 +7,7 @@ import { DemoVideo } from "@/components/home/DemoVideo";
 import { LatestSales } from "@/components/home/LatestSales";
 import { LotGuess } from "@/components/home/LotGuess";
 import { SetHistory } from "@/components/home/SetHistory";
-import { APP_STORE_URL, GUIDES, homeStructuredData, pageMetadata } from "@/lib/site";
+import { GUIDES, appStoreUrl, homeStructuredData, pageMetadata } from "@/lib/site";
 
 const figtree = Figtree({ variable: "--font-display", subsets: ["latin"], display: "swap" });
 
@@ -35,7 +35,7 @@ export default function HomePage() {
           <a href="#sets">Sets</a>
           <a href="#sold">Sold prices</a>
         </nav>
-        <a href={APP_STORE_URL} className="home-press rounded-full bg-ink px-[22px] py-[13px] leading-tight font-bold whitespace-nowrap text-white">Get the app</a>
+        <a href={appStoreUrl("home-header")} className="home-press rounded-full bg-ink px-[22px] py-[13px] leading-tight font-bold whitespace-nowrap text-white">Get the app</a>
       </header>
 
       <section className="mx-auto grid max-w-[1240px] gap-y-[18px] px-7 pt-[clamp(8px,5vw,72px)] pb-10 min-[821px]:grid-cols-2 min-[821px]:gap-x-[clamp(36px,6vw,88px)] min-[821px]:gap-y-7">
@@ -44,7 +44,7 @@ export default function HomePage() {
           <p className="max-w-[26em] text-[clamp(18px,1.5vw,21px)] leading-[1.45] text-[#55555d]">Guess what these six sell for. Then watch BrickValue price each one.</p>
         </div>
         <div className="min-[821px]:col-start-1 min-[821px]:row-start-3">
-          <AppStoreBadge />
+          <AppStoreBadge campaign="home-hero" />
         </div>
         <LotGuess />
       </section>
@@ -88,10 +88,28 @@ export default function HomePage() {
         </p>
       </section>
 
+      <section className="mx-auto max-w-[1240px] px-7 pb-[clamp(56px,8vw,100px)]">
+        <h2 className="home-heading mb-8">Questions</h2>
+        <div className="grid gap-6 md:grid-cols-3">
+          <article className="rounded-2xl border border-line px-5 py-5">
+            <h3 className="text-xl font-black tracking-tight">Can BrickValue scan a LEGO minifigure from a photo?</h3>
+            <p className="mt-3 text-[17px] leading-normal text-[#55555d]">Yes. On iPhone, photograph a minifigure and BrickValue identifies it, then shows recent sold prices from completed BrickLink sales.</p>
+          </article>
+          <article className="rounded-2xl border border-line px-5 py-5">
+            <h3 className="text-xl font-black tracking-tight">How do I check a LEGO set?</h3>
+            <p className="mt-3 text-[17px] leading-normal text-[#55555d]">In the iPhone app, enter the set number. Sets are looked up by number. Scanning is for minifigures.</p>
+          </article>
+          <article className="rounded-2xl border border-line px-5 py-5">
+            <h3 className="text-xl font-black tracking-tight">Where do the prices come from?</h3>
+            <p className="mt-3 text-[17px] leading-normal text-[#55555d]">Sold prices are averages of completed BrickLink sales. If an item has no recent sales, BrickValue shows the average asking price and labels it.</p>
+          </article>
+        </div>
+      </section>
+
       <section className="mx-auto max-w-[1384px] px-5 pb-5">
         <div className="flex flex-col items-center gap-[26px] rounded-[clamp(28px,4vw,56px)] bg-ink px-7 py-[clamp(56px,8vw,112px)] text-center text-white">
           <h2 className="text-[clamp(42px,6vw,84px)] leading-[0.98] font-black tracking-[-0.045em] text-balance">Try It Free</h2>
-          <AppStoreBadge />
+          <AppStoreBadge campaign="home-footer" />
           <p className="text-[15px] text-[#a6a6b0]">Cancel anytime.</p>
         </div>
       </section>

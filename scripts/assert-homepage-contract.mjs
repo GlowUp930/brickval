@@ -8,7 +8,7 @@ const required = [
   "<DemoVideo />",
   "<SetHistory />",
   "<LatestSales />",
-  "<AppStoreBadge />",
+  "<AppStoreBadge",
   "TinyLaunch",
   "Uneed",
   "Brickset",
