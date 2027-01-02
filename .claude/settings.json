@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "echo \"$CLAUDE_TOOL_INPUT\" | grep -q '\\.env' && echo 'BLOCKED: Do not edit .env files — they contain live production credentials.' && exit 1 || exit 0"
+            "command": "input=$(cat); path=$(printf '%s' \"$input\" | grep -oE '\"file_path\" *: *\"([^\"]*/)?\\.env(\\.[^\"/]*)?\"' | head -1); case \"$path\" in ''|*/.env.example\\\"|*\\\".env.example\\\") exit 0;; esac; echo 'BLOCKED: Do not edit .env files. They contain live production credentials.' >&2; exit 2"
           }
         ]
       }
