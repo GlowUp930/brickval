@@ -82,7 +82,8 @@ When you ship a build, update this section. Put longer notes in a new
 
 ## Onboarding
 
-- The order is in `OnboardingStep`. Replay app tour shows the same flow.
+- The order is in `OnboardingStep`. Replay app tour shows the same flow. Its first page also has a
+  Close button, and doesn't ask someone who is signed in to sign in.
 - `OnboardingStage` draws the character once and moves it between screens. Keep the
   backdrop as a `.background`, or leaving screens vanish instead of fading.
 - "60x faster" is an estimate. Keep the "Our estimate" line.

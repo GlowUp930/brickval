@@ -113,6 +113,7 @@ final class ScannerProcessingLayoutUITests: XCTestCase {
         let getStarted = app.buttons["onboarding.getStarted"]
         XCTAssertTrue(getStarted.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["hardAccess.viewProOptions"].exists)
+        XCTAssertFalse(app.buttons["onboarding.close"].exists, "Only a replay can be closed")
         getStarted.tap()
         answerQuestions(in: app)
         let guess = app.buttons["lot.guess.2"]
@@ -275,17 +276,10 @@ final class ScannerProcessingLayoutUITests: XCTestCase {
     }
 
     func testReplayTourShowsTheNewOnboardingAndReturnsToTheGate() {
-        let app = XCUIApplication()
-        // Someone who finished onboarding in an earlier version and then updated.
-        app.launchArguments = ["-has_completed_onboarding", "YES", "-testPersonalLot", "-brickval_language_override", "en"]
-        app.launch()
-        closePaywall(in: app)
-        let replay = app.buttons["hardAccess.showOnboarding"]
-        XCTAssertTrue(replay.waitForExistence(timeout: 15))
-        for _ in 0..<3 where !replay.isHittable { app.swipeUp() }
-        replay.tap()
+        let app = openReplayTour()
         let getStarted = app.buttons["onboarding.getStarted"]
         XCTAssertTrue(getStarted.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["onboarding.signIn"].exists, "Someone signed out can still sign in here")
         getStarted.tap()
         XCTAssertTrue(app.buttons["goal.catalog"].waitForExistence(timeout: 4))
         app.buttons["onboarding.skip"].tap()
@@ -293,6 +287,51 @@ final class ScannerProcessingLayoutUITests: XCTestCase {
         app.buttons["personal.skip"].tap()
         closePaywall(in: app)
         XCTAssertTrue(app.buttons["hardAccess.viewProOptions"].waitForExistence(timeout: 10))
+    }
+
+    /// The first page used to have no way back to the Pro screen.
+    func testReplayTourCanBeClosedOnItsFirstPage() {
+        let app = openReplayTour()
+        let close = app.buttons["onboarding.close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        close.tap()
+        closePaywall(in: app)
+        XCTAssertTrue(app.buttons["hardAccess.viewProOptions"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["onboarding.getStarted"].exists)
+    }
+
+    /// Large text used to push the top of the page, and Close with it, off small screens.
+    func testReplayTourCloseSitsWhereBackDoesAtTheLargestTextSize() {
+        let app = openReplayTour(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        let close = app.buttons["onboarding.close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        let closeFrame = close.frame
+        let getStarted = app.buttons["onboarding.getStarted"]
+        for _ in 0..<4 where !getStarted.isHittable { app.swipeUp() }
+        getStarted.tap()
+        let back = app.buttons["onboarding.back"]
+        XCTAssertTrue(back.waitForExistence(timeout: 4))
+        XCTAssertEqual(closeFrame, back.frame)
+    }
+
+    /// Being asked to sign in again looked like the app had lost their account.
+    func testReplayTourDoesNotAskSomeoneSignedInToSignIn() {
+        let app = openReplayTour(["-testSignedIn"])
+        XCTAssertTrue(app.buttons["onboarding.getStarted"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["onboarding.signIn"].exists)
+    }
+
+    private func openReplayTour(_ arguments: [String] = []) -> XCUIApplication {
+        let app = XCUIApplication()
+        // Someone who finished onboarding in an earlier version and then updated.
+        app.launchArguments = ["-has_completed_onboarding", "YES", "-testPersonalLot", "-brickval_language_override", "en"] + arguments
+        app.launch()
+        closePaywall(in: app)
+        let replay = app.buttons["hardAccess.showOnboarding"]
+        XCTAssertTrue(replay.waitForExistence(timeout: 15))
+        for _ in 0..<3 where !replay.isHittable { app.swipeUp() }
+        replay.tap()
+        return app
     }
 
     func testGetStartedRespondsAcrossItsWholeWidth() {

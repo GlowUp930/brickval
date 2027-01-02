@@ -112,7 +112,8 @@ struct OnboardingView: View {
                 OnboardingDemoScreen(
                     playsVideo: step == .video,
                     getStarted: start,
-                    signIn: presentSignIn
+                    signIn: presentSignIn,
+                    close: finishOnboarding
                 )
                 .postHogNoMask()
                 .opacity(step == .video ? 1 : 0)
@@ -120,6 +121,9 @@ struct OnboardingView: View {
                 .allowsHitTesting(step == .video)
                 .accessibilityHidden(step != .video)
                 .transition(OnboardingMotion.handoff)
+                // This screen sets the size. At large text sizes the two hidden ones below are
+                // taller than a small phone, and would push its top and bottom out of reach.
+                .layoutPriority(1)
 
                 OnboardingAccountScreen(
                     authenticatingProvider: authenticatingProvider,
@@ -496,9 +500,11 @@ private enum OnboardingSheet: String, Identifiable {
 private struct OnboardingDemoScreen: View {
     @Environment(NotificationCoordinator.self) private var notifications
     @Environment(PreferencesStore.self) private var preferences
+    @Environment(\.appSDKCoordinator) private var coordinator
     let playsVideo: Bool
     let getStarted: () -> Void
     let signIn: () -> Void
+    let close: () -> Void
 
     var body: some View {
         GeometryReader { proxy in
@@ -508,11 +514,43 @@ private struct OnboardingDemoScreen: View {
             .scrollIndicators(.hidden)
             .coordinateSpace(name: "onboarding.reminderViewport")
         }
+        .overlay(alignment: .top) {
+            if preferences.isReplayingOnboarding { closeButton }
+        }
         .onChange(of: playsVideo, initial: true) { _, active in
             guard active else { return }
             notifications.prepareRetentionEligibility(onboardingCompleted: preferences.hasCompletedOnboarding,
                                                       isReplay: preferences.isReplayingOnboarding)
         }
+    }
+
+    /// Laid out like `OnboardingHeader`, so it sits where Back does on the next screens.
+    private var closeButton: some View {
+        Button(action: close) {
+            Image(systemName: "xmark")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.black)
+                .frame(width: 44, height: 44)
+                .background(OnboardingPalette.fill, in: Circle())
+        }
+        .buttonStyle(OnboardingPressStyle())
+        .accessibilityLabel("Close")
+        .accessibilityIdentifier("onboarding.close")
+        .padding(.leading, 12)
+        // A row only as wide as the button can't move far enough from the iPad window buttons.
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .clearOfWindowControls()
+        .frame(height: OnboardingHeader.height)
+        .frame(maxWidth: 520)
+    }
+
+    /// Asking someone signed in to sign in again makes a replay look like a lost account.
+    private var isSignedInReplay: Bool {
+        guard preferences.isReplayingOnboarding else { return false }
+#if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-testSignedIn") { return true }
+#endif
+        return coordinator?.signedInUserID != nil
     }
 
     private func content(availableHeight: CGFloat) -> some View {
@@ -558,21 +596,23 @@ private struct OnboardingDemoScreen: View {
                 .buttonStyle(OnboardingPressStyle())
                 .accessibilityIdentifier("onboarding.getStarted")
 
-                Button(action: signIn) {
-                    HStack(spacing: 3) {
-                        Text("Already have an account?")
-                            .foregroundStyle(.secondary)
-                        Text("Sign In")
-                            .fontWeight(.semibold)
-                            .foregroundStyle(.black)
+                if !isSignedInReplay {
+                    Button(action: signIn) {
+                        HStack(spacing: 3) {
+                            Text("Already have an account?")
+                                .foregroundStyle(.secondary)
+                            Text("Sign In")
+                                .fontWeight(.semibold)
+                                .foregroundStyle(.black)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .buttonStyle(OnboardingPressStyle())
+                    .font(.subheadline)
+                    .accessibilityLabel("Already have an account? Sign in")
+                    .accessibilityHint("Opens Apple and Google sign-in options")
+                    .accessibilityIdentifier("onboarding.signIn")
                 }
-                .buttonStyle(OnboardingPressStyle())
-                .font(.subheadline)
-                .accessibilityLabel("Already have an account? Sign in")
-                .accessibilityHint("Opens Apple and Google sign-in options")
-                .accessibilityIdentifier("onboarding.signIn")
 
                 PurchaseRestoreButton()
                     .font(.subheadline.weight(.medium))
