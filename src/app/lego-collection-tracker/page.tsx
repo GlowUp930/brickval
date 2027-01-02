@@ -8,6 +8,7 @@ export const metadata = pageMetadata("/lego-collection-tracker");
 export default function CollectionTrackerPage() {
   return (
     <GuidePage
+      campaign="collection"
       heading="Track your LEGO collection and its value"
       intro="Save minifigures and sets on your iPhone, then see what they’re worth together."
       example={<LotPrices collection />}

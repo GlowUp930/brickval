@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-const appStoreUrl = "https://apps.apple.com/au/app/brickvalue/id6771715475";
+import { appStoreUrl as storeUrl } from "@/lib/site";
+
+const appStoreUrl = storeUrl("referral");
 
 // Shared invite links count toward the homepage in search.
 export const metadata: Metadata = { alternates: { canonical: "/" } };

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { motion } from "framer-motion";
 import { Logo } from "@/components/Logo";
+import { appStoreUrl } from "@/lib/site";
 
 const features = [
   "Unlimited single and bulk scans",
@@ -85,7 +86,7 @@ export default function UpgradePage() {
 
         {/* CTA */}
         <a
-          href="https://apps.apple.com/au/app/brickvalue/id6771715475"
+          href={appStoreUrl("upgrade")}
           className="w-full font-black py-4 px-6 rounded-full text-lg transition-all active:scale-[0.98]"
           style={{
             background: "var(--accent)",

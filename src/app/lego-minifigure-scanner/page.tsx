@@ -9,6 +9,7 @@ export const metadata = pageMetadata("/lego-minifigure-scanner");
 export default function MinifigureScannerPage() {
   return (
     <GuidePage
+      campaign="minifig-scanner"
       heading="Identify a LEGO minifigure from a photo"
       intro="Point your iPhone at a loose minifigure. BrickValue finds its name, its number and what it sells for."
       example={(
@@ -38,11 +39,11 @@ export default function MinifigureScannerPage() {
       questions={[
         { question: "Is there an app that identifies LEGO minifigures?", answer: "Yes. BrickValue does it on iPhone. It matches your photo to a catalog of known figures, then shows the name, the number and recent prices." },
         { question: "Can I scan several minifigures at once?", answer: "Yes. One photo can hold up to 60. You check the matches, then save them all together." },
-        { question: "Can I scan LEGO sets too?", answer: <>Sets are looked up by number instead. Use the number on the box to <Link href="/lego-set-value" className="underline underline-offset-4">check a set’s value</Link>.</> },
+        { question: "Can I scan LEGO sets too?", answer: <>Sets are looked up by number instead. Use the number on the box to <Link href="/lego-set-value" className="underline underline-offset-4">check a set’s value</Link>.</>, answerText: "Sets are looked up by number instead. Use the number on the box to check a set’s value." },
       ]}
     >
       <Note heading="Still in a sealed box or blind bag?">
-        BrickValue reads the figure, not the code on the box, so it can’t tell you who is inside. Once it’s open, scan the figure to see what it sells for.
+        BrickValue reads the figure, not the code on the box, so it can’t tell you who is inside. Once it’s open, scan the figure to see what it sells for. Read <Link href="/blog/scan-lego-blind-bags" className="underline underline-offset-4">scanning LEGO blind bags and boxes</Link>.
       </Note>
       <Facts
         heading="How to identify a minifigure by hand"

@@ -8,6 +8,7 @@ export const metadata = pageMetadata("/lego-minifigure-value");
 export default function MinifigureValuePage() {
   return (
     <GuidePage
+      campaign="minifig-value"
       heading="How much is your LEGO minifigure worth?"
       intro="Look at what buyers paid for the same figure, not at what sellers are asking."
       example={<LotPrices />}
