@@ -1,8 +1,11 @@
-# BrickValue 1.18 (206)
+# BrickValue 1.18 (207)
 
 Draft text and checklist for the 1.18 submission. The App Store has 1.17, so this also
 covers the fixes from 1.17.1, which was never released. The final Submit for Review button
 is the owner's.
+
+Submit build 207, not 206. It is 206 plus one fix: the replayed app tour has a Close button
+and doesn't ask someone who is signed in to sign in. No text below changes because of it.
 
 ## Before submitting
 
