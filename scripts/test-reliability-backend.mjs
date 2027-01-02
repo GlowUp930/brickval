@@ -334,6 +334,37 @@ try {
   check((await deletion.POST(new Request('https://brickvalue.live/api/delete-account',{method:'POST'}))).status,200);
   globalThis.bvAudit.deletionFails=true;
   check((await deletion.POST(new Request('https://brickvalue.live/api/delete-account',{method:'POST'}))).status,503);
+
+  // A slow retail-price provider must not hold up the reply. The incomplete
+  // answer is kept only briefly, and the late price is saved for the next lookup.
+  const lookup=await load('src/app/api/lookup/route.ts',{
+    'next/server':next+'; export function after(task){globalThis.bvAudit.tasks.push(task);}',
+    '@/lib/scan-request-access':`export async function scanRequestAccess(){return {userId:'audit-user'};}`,
+    '@/lib/backend-error-reporting':'export function reportMinifigPricingOutcome(){}',
+    '@/lib/ebay':`export async function getEbayMarketData(){return {new_sales:[],used_sales:[],data_source:'listing'};}`,
+    '@/lib/bricklink':`export async function getBrickLinkMarketData(){return {sold_new:{avg_price:'90'}};} export async function getPartMarketData(){} export async function getBrickLinkColors(){return [];}`,
+    '@/lib/frankfurter':'export async function getExchangeRates(){return null;}',
+  });
+  process.env.BRICKSET_API_KEY='audit-local-only';
+  const rows=new Map();
+  globalThis.bvAudit.db={from(){return {
+    select(){let key;const q={eq(_,value){key=value;return q;},gt(){return q;},async single(){return {data:rows.get(key)??null,error:null};}};return q;},
+    delete(){return {async lt(){return {error:null};}};},
+    async upsert(row){rows.set(row.cache_key,row);return {error:null};},
+  };}};
+  globalThis.fetch=async()=>{await new Promise(done=>setTimeout(done,3000));return Response.json({sets:[{LEGOCom:{US:{retailPrice:50}}}]});};
+  const lookupSet=async()=>{
+    globalThis.bvAudit.tasks=[];
+    const payload=await (await lookup.POST(request({setNumber:'12345'}))).json();
+    await Promise.all(globalThis.bvAudit.tasks.map(task=>typeof task==='function' ? task() : task));
+    return payload.pricing;
+  };
+  const hoursKept=()=>(Date.parse(rows.get('lookup:v2:set:12345').expires_at)-Date.now())/3600000;
+  const slow=await lookupSet();
+  check(slow.hero_new_avg_usd,90);check(slow.rrp_usd,null);check(hoursKept()<1,true);
+  check(rows.get('brickset_rrp:12345').data,{rrp_usd:50});
+  rows.delete('lookup:v2:set:12345');
+  check((await lookupSet()).rrp_usd,50);check(hoursKept()>23,true);
   console.log(`${checks} reliability backend assertions passed.`);
 } finally {
   globalThis.fetch=originalFetch;delete globalThis.bvAudit;

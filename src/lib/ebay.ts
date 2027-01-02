@@ -389,6 +389,11 @@ export async function getEbayMarketData(
     return cached;
   }
 
+  // Insights access is usually denied, so request the Browse token alongside it
+  // instead of after it. Both reuse a saved token when one is still valid.
+  const browseTokenRequest = getBrowseToken();
+  browseTokenRequest.catch(() => {}); // A failure is handled where it is awaited below.
+
   // Try Marketplace Insights first (real sold prices)
   const insightsToken = await getInsightsToken();
 
@@ -412,7 +417,7 @@ export async function getEbayMarketData(
   // Fallback to Browse API (active listings)
   let browseToken: string;
   try {
-    browseToken = await getBrowseToken();
+    browseToken = await browseTokenRequest;
   } catch (err) {
     console.warn("[ebay] Could not get browse token:", err);
     return { new_sales: [], used_sales: [], data_source: "listing" };
